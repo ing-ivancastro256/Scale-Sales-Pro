@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleSwitcher, ThemeSwitcher } from '@/components/ui/theme-locale-controls';
 import { B0SettingsPanel, type SettingsTab } from '@/components/b0/b0-settings-panel';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
+import { BuilderWorkspace } from '@/components/builder/builder-workspace';
 import { ModulePreview, type PreviewModuleKey } from './module-preview';
 import {
   computeDashboardMetrics,
@@ -669,7 +670,12 @@ export function AppShell() {
         </header>
 
         {/* Main Scroll Viewport */}
-        <main className="flex-1 px-4 sm:px-6 py-6 max-w-[1280px] w-full mx-auto">
+        <main
+          className={cn(
+            'flex-1 px-4 sm:px-6 py-6 w-full mx-auto',
+            route === 'funnels' ? 'max-w-[1600px]' : 'max-w-[1280px]',
+          )}
+        >
           {route === 'dashboard' && metrics && (
             <DashboardView
               metrics={metrics}
@@ -700,7 +706,15 @@ export function AppShell() {
             />
           )}
 
-          {route !== 'dashboard' && route !== 'settings' && (
+          {route === 'funnels' && (
+            <BuilderWorkspace
+              funnels={dataset?.funnels ?? []}
+              funnelPages={dataset?.funnelPages ?? []}
+              onDataChanged={reloadDataset}
+            />
+          )}
+
+          {route !== 'dashboard' && route !== 'settings' && route !== 'funnels' && (
             <ModulePreview
               moduleKey={route}
               stats={previewStats(route)}

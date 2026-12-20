@@ -1,0 +1,13 @@
+import { PublicPageView } from '@/components/builder/public-page-view';
+
+interface PreviewRouteProps {
+  params: Promise<{
+    funnelSlug: string;
+    pageSlug: string;
+  }>;
+}
+
+export default async function PreviewPage({ params }: PreviewRouteProps) {
+  const { funnelSlug, pageSlug } = await params;
+  return <PublicPageView funnelSlug={funnelSlug} pageSlug={pageSlug} />;
+}

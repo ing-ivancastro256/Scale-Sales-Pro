@@ -43,3 +43,80 @@ Este documento registra las decisiones de arquitectura, datos, diseño y alcance
 - **Navegación del shell (`components/shell/app-shell.tsx`):** barra lateral de `256px` con los módulos reales del PRD §10 y Anexo B §6.4 (Dashboard, Tarjeta virtual, Embudos, Biblioteca, Formularios, Calendario, CRM, Analítica, Integraciones, Configuración y Ayuda), tarjeta de actualización de plan al pie para `FREE` y `STARTER`, buscador global en tiempo real, campana de alertas reales y menú de usuario con tema, idioma y salida.
 - **Vistas base de módulos futuros (`components/shell/module-preview.tsx`):** muestran únicamente los conteos reales en `IndexedDB` y el bloque asignado, sin adelantar ni simular lógica de B2–B14.
 
+---
+
+## Bloque B2.1 — Modelo JSON versionado, migraciones y renderizador compartido (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Esquema único versionado (`domain/builder/schema.ts`):** `CURRENT_SCHEMA_VERSION = 1` con jerarquía fija del Anexo C (`página -> sección -> columna -> (elemento | columnas internas -> columna -> elemento)`), máximo 1 nivel de `inner_columns` y titulares restringidos a `H1–H4` (sin `H5`/`H6` ni elemento subtítulo).
+- **Validación defensiva con `zod` (`validatePageDocument`):** nunca lanza excepciones; detecta `invalid_structure`, `duplicate_id`, `unknown_node_type`, `multiple_h1` y `unsafe_url` (`sanitizeExternalUrl` bloquea esquemas `javascript:`, `vbscript:` y `data:` inseguros).
+- **Migraciones versionadas (`domain/builder/migrations.ts`):** ejecutor incremental (`vN -> vN+1`, incluye `0 -> 1`) y `normalizePageSettings` aplicando los defaults del **Anexo B §9** (`#FFFFFF`, `#0D0D0D`, `#5D5D5D`, botón `#181818` texto `#FFFFFF`, `Inter`, radio `8px`).
+- **Renderizador puro compartido (`renderer/registry.tsx` y `renderer/page-renderer.tsx`):** cero imports del editor ni acceso a almacenamiento local. Implementa los 4 elementos mínimos de B2.1 (`heading` H1–H4, `paragraph`, `image` con `referrerPolicy="no-referrer"` y placeholder seguro, `button` con acciones `next_page`/`specific_page`/`external_url`/`anchor` y preservación de query/UTM) más `UnknownNodeFallback` para nodos futuros.
+- **Aislamiento visual respecto al panel ScaleV3:** `PageRenderer` fija `colorScheme: 'light'` y aplica únicamente los tokens propios de la página del cliente (`settings`), por lo que no hereda el modo oscuro del panel.
+- **Banco de verificación dual en Embudos (`components/builder/b21-preview-workbench.tsx`) y ruta pública independiente (`/app/preview/[funnelSlug]/[pageSlug]/page.tsx`):** el usuario puede inspeccionar el JSON v1, la validación en vivo, el renderizador integrado en `desktop`/`tablet`/`mobile` (usando páginas reales de `IndexedDB` o el ejemplo con `inner_columns` y `future_widget_v9`) y abrir la ruta pública sin sidebar ni editor mediante `<Link>` (sin `window.open` por restricciones de iframe).
+- **Servicio de resolución de vista previa (`services/preview.ts`):** evita que los componentes de la ruta pública accedan a `IndexedDB` o `localStorage` directamente.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B2.1
+- Etiqueta discreta flotante de retorno al panel (`Volver al panel`) en la esquina inferior derecha de `/preview/[funnelSlug]/[pageSlug]` solo para pruebas de Fase A (se retira en dominios públicos de Fase B).
+- Nodo de prueba intencional `future_widget_v9` incluido en `createSampleB21Document()` para demostrar que tipos desconocidos muestran un placeholder seguro sin romper la página (Anexo C criterio #21).
+- Botón de copia rápida del JSON y selector de fuente en Embudos para comparar el documento demo con las 5 páginas reales precargadas en `IndexedDB`.
+
+---
+
+## Bloque B2.2 — Lienzo editable, ribbons, navegador de estructura y acciones (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Operaciones inmutables del árbol (`domain/builder/operations.ts`):** funciones puras para `locateNode`, `duplicateNode` (copia exacta justo debajo del original con IDs nuevos en todo el subárbol), `deleteNode`, `moveNode` (`up`/`down` entre hermanos), `insertSectionAtEnd`, `insertInnerColumnsIntoSelection` (garantiza un solo nivel de anidamiento) e `insertElementIntoSelection` (siguiendo Anexo C §10.1).
+- **Reutilización estricta del renderizador puro (`components/builder/editable-canvas.tsx`):** el lienzo editable invoca `renderElementNode` de `renderer/registry.tsx`, evitando duplicar código de presentación entre editor y vista pública. En modo **Vista previa** se oculta toda la interfaz del editor y se monta directamente `<PageRenderer />` (criterio #26).
+- **Ribbons y colores de selección (`components/builder/node-ribbon.tsx`):** reutilizan los tokens del Anexo B (`--editor-select-section` → `warning` naranja para secciones y columnas internas; `--editor-select-element` → `info` azul para elementos). Nunca se filtran a la vista previa ni a la ruta pública.
+- **Navegador de estructura sincronizado (`components/builder/structure-tree.tsx`):** árbol expandible/contraíble con nombres legibles (nivel H1–H4 + extracto de texto), sincronización bidireccional con el lienzo, desplazamiento suave (`scrollIntoView`) al seleccionar nodos y acciones rápidas (subir, bajar, duplicar, eliminar).
+- **Guardado real de borrador (`services/builder.ts`):** el botón **Guardar** persiste `funnel_pages.draft_content` mediante `localRepositories.funnelPages.upsert` sin modificar `status` ni `published_snapshot_id` (Guardar y Publicar permanecen independientes).
+- **Aislamiento de sesión por página (`key={activePage.id}`):** evita efectos síncronos de `setState` al cambiar de página y protege cambios pendientes con `ConfirmDialog` y `beforeunload`.
+- **Acceso conservado al inspector B2.1:** el botón `JSON` en la barra superior permite verificar el JSON versionado y sus validaciones en cualquier momento.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B2.2
+- Confirmación modal solo al eliminar contenedores (`sección` o `columnas internas`); los elementos individuales se eliminan al instante para agilizar la edición (Anexo C §19.5; *Deshacer* llega en B2.5).
+- Pestaña **Agregar** por clic para probar secciones de 1–4 columnas, columnas internas de 1 nivel y los 4 elementos base antes de añadir arrastrar y soltar (B2.3).
+- Aviso de cambios pendientes (`beforeunload` + diálogo al cambiar de página) antes del autoguardado de B4.
+
+---
+
+## Bloque B2.3 — Arrastrar y soltar (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Elección de librería (`@dnd-kit/core` + `@dnd-kit/utilities`):** elegida frente a implementar *pointer events* manuales por ser ligera, compatible con React 19, contar con sensores de puntero y teclado accesibles, cancelación nativa con `Escape`, `DragOverlay` limpio y tipado estricto en `data` para validar destinos permitidos sin sacrificar mantenibilidad.
+- **Lógica pura de validación y movimiento (`domain/builder/dnd.ts`):** `isDropValid` aplica la matriz de destinos del Anexo C §10.3 y §10.5: las secciones solo se sueltan entre secciones; las columnas internas solo dentro de columnas principales (1 nivel máximo); los elementos solo dentro de columnas o columnas internas. Además bloquea ciclos y destinos redundantes. `applyDropOperation` es inmutable: conserva ID y todas las propiedades al mover nodos existentes y asigna IDs nuevos al insertar desde el catálogo.
+- **Líneas guía exactas y tokens (`components/builder/dnd-slots.tsx`):** reutiliza `--editor-select-section` (naranja) con texto `«Soltar aquí»` para secciones y `--editor-select-element` (azul) con texto `«Insertar [nombre] aquí»` para elementos y columnas internas. Todo elemento visual del arrastre vive exclusivamente en el editor; `renderer/registry.tsx` y `renderer/page-renderer.tsx` permanecen sin cambios.
+- **Doble interacción en catálogo y sincronización bidireccional:** `CatalogDraggableItem` conserva el clic para insertar (B2.2) gracias a `activationConstraint: { distance: 6 }` en `PointerSensor`, y habilita arrastre directo hacia el lienzo o el árbol de estructura. Tanto `EditableCanvas` como `StructureTree` exponen asas `GripVertical` y zonas de soltado sincronizadas.
+- **Detección de colisión (`pointerWithin` + respaldo `closestCenter`):** prioriza puntero exacto para acertar en ranuras estrechas dentro de columnas y usa `closestCenter` como respaldo para arrastre con teclado.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B2.3
+- Cancelación explícita de arrastre con tecla `Escape` (sin deseleccionar el nodo activo durante el arrastre).
+- Restricción de 1 solo nivel para `inner_columns` también forzada en `isDropValid` e `insertColumnChild`.
+- Umbral de activación `distance: 6` px para evitar arrastres accidentales al hacer clic en elementos del catálogo.
+- Indicador flotante `DragOverlay` con nombre del nodo y recordatorio `Esc para cancelar`.
+
+---
+
+## Bloque B2.4 — Catálogo completo, inspector y pestaña Página (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Catálogo oficial completo (`domain/builder/catalog.ts`):** las 8 estructuras (sección 1–4 col. y columnas internas 1–4 col.) y los 20 elementos organizados en 5 categorías (*Texto*, *Multimedia*, *Conversión*, *Formularios y reservas*, *Otros*). Sin elemento «subtítulo» y sin titulares H5/H6.
+- **Validación contra catálogo completo (`FULL_CATALOG_ELEMENT_TYPES`):** `PageRenderer`, `BuilderWorkspace` y `B21PreviewWorkbench` validan contra los 20 tipos oficiales manteniendo el *fallback* seguro para nodos desconocidos (`future_widget_v9`).
+- **Editor de texto seguro sin HTML crudo (`rich_text`):** estructurado como arreglos tipados `RichTextBlock` / `RichTextSegment` renderizados como nodos React seguros (cero `dangerouslySetInnerHTML`), con URLs de enlaces validadas mediante `sanitizeExternalUrl`.
+- **Adaptadores de vídeo (5 proveedores):** `resolveVideoEmbedUrl` genera URLs de incrustación seguras para `youtube`, `vimeo`, `wistia`, `bitturbo` y `panda_video`.
+- **Verificación de *share-intent* de Instagram (Anexo C §23 #8):** Instagram no ofrece una URL pública oficial de compartir contenido en web. En modo **Botones para compartir**, `buildSocialShareUrl` abre el perfil configurado si existe o copia la URL de la página al portapapeles con confirmación visual.
+- **Servicio dedicado para cuenta regresiva *evergreen* (`services/countdown.ts`):** evita cualquier acceso directo a `localStorage` desde `renderer/registry.tsx`. Incluye *rollover* cuando se ocultan unidades mayores (p. ej. días ocultos pasan a horas) y nota visible de uso honesto.
+- **Inspector contextual y pestaña Página (`components/builder/node-inspector.tsx`, `components/builder/page-settings-panel.tsx`, `components/builder/inspector-controls.tsx`):**
+  - **Inspector** con 3 pestañas (*Contenido*, *Estilo*, *Avanzado*) para secciones, columnas, columnas internas, columnas internas hijas y los 20 elementos, incluyendo visibilidad por dispositivo y proporciones de columnas.
+  - **Página** con General (nombre, slug, tipo, embudo, estado), SEO, Lienzo (`boxed`/`full` + atajos `960`/`1100`/`1280` + padding), Colores globales, Tipografía global (`body` y `H1–H4`), Bordes y fondo, `style_presets` (aplicar y guardar presets reales en `IndexedDB`), nota de seguimiento y enlace a vista pública.
+- **Referencias vivas y creación automática de formularios (`services/builder.ts`):** `loadBuilderReferences` lee `forms`, `appointment_types`, `style_presets` y `popups` reales del tenant. Al insertar o arrastrar `form`, `form_inline` o `form_two_step` se crea automáticamente un formulario vinculado en `localRepositories.forms` (sin tocar `form_ssp` ni `calendar_ssp`, que enlazan registros existentes).
+- **Guardado de borrador ampliado:** `savePageDraft` ahora persiste también `settings`, `name` y `slug` en `draft_content` sin publicar ni tocar snapshots.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B2.4
+- Categorías desplegables y buscador en tiempo real dentro de la pestaña **Agregar**.
+- Organización del inspector en 3 pestañas compactas (*Contenido*, *Estilo*, *Avanzado*).
+- Creación automática de un formulario básico real en `IndexedDB` al agregar `form`, `form_inline` o `form_two_step` desde el catálogo.
+- Indicador visual atenuado (`opacity-45`) en el lienzo editable cuando un nodo está oculto en el dispositivo activo, permitiendo seleccionarlo para volver a mostrarlo.
+- Aviso de uso honesto en el modo *evergreen* del elemento **Cuenta regresiva**.
+
