@@ -70,18 +70,19 @@ function getVerticalAlign(v: 'top' | 'center' | 'bottom' | undefined): string {
 }
 
 function buildGridTemplate(
-  columns: Array<{ props: { width: number } }>,
+  columns: Array<{ width: number }>,
   device: DeviceMode,
+  stackOnMobile = true,
 ): string {
   if (columns.length === 0) return '1fr';
-  if (device === 'mobile') return '1fr';
+  if (device === 'mobile' && stackOnMobile) return '1fr';
   if (device === 'tablet' && columns.length >= 3) {
     return 'repeat(2, minmax(0, 1fr))';
   }
-  const total = columns.reduce((acc, col) => acc + (col.props.width || 1), 0);
+  const total = columns.reduce((acc, col) => acc + (col.width || 1), 0);
   if (total <= 0) return `repeat(${columns.length}, minmax(0, 1fr))`;
   return columns
-    .map((col) => `${Math.max(5, col.props.width || 1)}fr`)
+    .map((col) => `${Math.max(5, col.width || 1)}fr`)
     .join(' ');
 }
 
@@ -103,16 +104,30 @@ function InnerColumnsView({
     typeof resolved.background_color === 'string' && resolved.background_color.trim()
       ? resolved.background_color
       : undefined;
-  const visibleCols = node.columns.filter(
-    (c) => !c.visibility || c.visibility[ctx.device] !== false,
-  );
+  const visibleCols = node.columns
+    .filter((c) => !c.visibility || c.visibility[ctx.device] !== false)
+    .map((col) => ({
+      col,
+      resolved: resolveResponsiveProps(
+        col.props as unknown as Record<string, unknown>,
+        col.responsive,
+        ctx.device,
+      ),
+    }));
+  const stackOnMobile = resolved.stack_on_mobile !== false;
 
   return (
     <div
       style={{
         display: 'grid',
         width: '100%',
-        gridTemplateColumns: buildGridTemplate(visibleCols, ctx.device),
+        gridTemplateColumns: buildGridTemplate(
+          visibleCols.map((v) => ({
+            width: typeof v.resolved.width === 'number' ? v.resolved.width : v.col.props.width,
+          })),
+          ctx.device,
+          stackOnMobile,
+        ),
         gap: `${gap}px`,
         padding: resolved.padding
           ? toPaddingCss(resolved.padding as Partial<SpacingBox>)
@@ -121,17 +136,22 @@ function InnerColumnsView({
         backgroundColor: bg,
       }}
     >
-      {visibleCols.map((col) => (
+      {visibleCols.map(({ col, resolved: colResolved }) => (
         <div
           key={col.id}
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: `${typeof col.props.gap === 'number' ? col.props.gap : 12}px`,
-            padding: toPaddingCss(col.props.padding),
-            backgroundColor: col.props.background_color,
-            alignItems: getFlexAlign(col.props.align),
-            justifyContent: getVerticalAlign(col.props.vertical_align),
+            gap: `${typeof colResolved.gap === 'number' ? colResolved.gap : 12}px`,
+            padding: toPaddingCss(colResolved.padding as Partial<SpacingBox> | undefined),
+            backgroundColor:
+              typeof colResolved.background_color === 'string' && colResolved.background_color.trim()
+                ? colResolved.background_color
+                : undefined,
+            alignItems: getFlexAlign(colResolved.align as 'left' | 'center' | 'right' | undefined),
+            justifyContent: getVerticalAlign(
+              colResolved.vertical_align as 'top' | 'center' | 'bottom' | undefined,
+            ),
             borderRadius: `${ctx.settings.borders.radius}px`,
             minWidth: 0,
           }}
@@ -151,16 +171,26 @@ function ColumnView({
   ctx: RendererContext;
 }) {
   if (col.visibility && col.visibility[ctx.device] === false) return null;
+  const colResolved = resolveResponsiveProps(
+    col.props as unknown as Record<string, unknown>,
+    col.responsive,
+    ctx.device,
+  );
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: `${typeof col.props.gap === 'number' ? col.props.gap : 16}px`,
-        padding: toPaddingCss(col.props.padding),
-        backgroundColor: col.props.background_color,
-        alignItems: getFlexAlign(col.props.align),
-        justifyContent: getVerticalAlign(col.props.vertical_align),
+        gap: `${typeof colResolved.gap === 'number' ? colResolved.gap : 16}px`,
+        padding: toPaddingCss(colResolved.padding as Partial<SpacingBox> | undefined),
+        backgroundColor:
+          typeof colResolved.background_color === 'string' && colResolved.background_color.trim()
+            ? colResolved.background_color
+            : undefined,
+        alignItems: getFlexAlign(colResolved.align as 'left' | 'center' | 'right' | undefined),
+        justifyContent: getVerticalAlign(
+          colResolved.vertical_align as 'top' | 'center' | 'bottom' | undefined,
+        ),
         minWidth: 0,
       }}
     >
@@ -224,9 +254,17 @@ function SectionView({
           ? '0 14px 32px rgba(0,0,0,0.16)'
           : undefined;
 
-  const visibleCols = section.columns.filter(
-    (c) => !c.visibility || c.visibility[ctx.device] !== false,
-  );
+  const visibleCols = section.columns
+    .filter((c) => !c.visibility || c.visibility[ctx.device] !== false)
+    .map((col) => ({
+      col,
+      resolved: resolveResponsiveProps(
+        col.props as unknown as Record<string, unknown>,
+        col.responsive,
+        ctx.device,
+      ),
+    }));
+  const stackOnMobile = resolved.stack_on_mobile !== false;
 
   return (
     <section
@@ -265,11 +303,17 @@ function SectionView({
           marginRight: 'auto',
           padding: toPaddingCss(resolved.padding as Partial<SpacingBox> | undefined, 0),
           display: 'grid',
-          gridTemplateColumns: buildGridTemplate(visibleCols, ctx.device),
+          gridTemplateColumns: buildGridTemplate(
+            visibleCols.map((v) => ({
+              width: typeof v.resolved.width === 'number' ? v.resolved.width : v.col.props.width,
+            })),
+            ctx.device,
+            stackOnMobile,
+          ),
           gap: `${gap}px`,
         }}
       >
-        {visibleCols.map((col) => (
+        {visibleCols.map(({ col }) => (
           <ColumnView key={col.id} col={col} ctx={ctx} />
         ))}
       </div>

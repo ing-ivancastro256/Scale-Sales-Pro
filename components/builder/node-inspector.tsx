@@ -5,7 +5,11 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
+  Monitor,
   Plus,
+  RotateCcw,
+  Smartphone,
+  Tablet,
   Trash2,
 } from 'lucide-react';
 import type { FunnelPage } from '@/types/database';
@@ -24,15 +28,18 @@ import {
   canReorderOrDelete,
   type NodeLocation,
 } from '@/domain/builder/operations';
-import type {
-  ButtonAction,
-  ColumnNode,
-  ElementNode,
-  InnerColumnNode,
-  InnerColumnsNode,
-  PageDocument,
-  SectionNode,
-  VisibilityConfig,
+import {
+  resolveResponsiveProps,
+  type ButtonAction,
+  type ColumnNode,
+  type DeviceMode,
+  type ElementNode,
+  type InnerColumnNode,
+  type InnerColumnsNode,
+  type PageDocument,
+  type ResponsiveOverrides,
+  type SectionNode,
+  type VisibilityConfig,
 } from '@/domain/builder/schema';
 import type { BuilderReferences } from '@/services/builder';
 import { useApp } from '@/components/providers/app-providers';
@@ -55,9 +62,15 @@ type InspectorTab = 'content' | 'style' | 'advanced';
 interface NodeInspectorProps {
   doc: PageDocument;
   location: NodeLocation | null;
+  device: DeviceMode;
   siblingPages: FunnelPage[];
   refs: BuilderReferences;
   onUpdateProps: (nodeId: string, patch: Record<string, unknown>) => void;
+  onResetDeviceOverrides: (
+    nodeId: string,
+    targetDevice: 'tablet' | 'mobile',
+    keys?: string[],
+  ) => void;
   onUpdateVisibility: (nodeId: string, vis: VisibilityConfig) => void;
   onUpdateColumnWidths: (containerId: string, widths: number[]) => void;
   onMove: (id: string, dir: 'up' | 'down') => void;
@@ -68,9 +81,11 @@ interface NodeInspectorProps {
 export function NodeInspector({
   doc,
   location,
+  device,
   siblingPages,
   refs,
   onUpdateProps,
+  onResetDeviceOverrides,
   onUpdateVisibility,
   onUpdateColumnWidths,
   onMove,
@@ -80,6 +95,7 @@ export function NodeInspector({
   const { t } = useApp();
   const ft = t.builder.b24.fields;
   const elLabels = t.builder.b24.elementLabels;
+  const rText = t.builder.b25;
   const [tab, setTab] = useState<InspectorTab>('content');
 
   if (!location) {
@@ -96,7 +112,15 @@ export function NodeInspector({
   }
 
   const node = location.node;
-  const rawProps = (node.props ?? {}) as Record<string, unknown>;
+  const responsiveOverrides =
+    'responsive' in node ? (node.responsive as ResponsiveOverrides | undefined) : undefined;
+  const baseProps = (node.props ?? {}) as Record<string, unknown>;
+  const rawProps = resolveResponsiveProps(baseProps, responsiveOverrides, device);
+  const activeDeviceOverrideKeys =
+    device === 'desktop'
+      ? []
+      : Object.keys(responsiveOverrides?.[device] ?? {});
+  const deviceLabel = t.builder.b21.devices[device];
   const vis: VisibilityConfig = {
     desktop: true,
     tablet: true,
@@ -275,6 +299,11 @@ export function NodeInspector({
               onChange={(e) => setProp('gap', Math.max(0, Number(e.target.value) || 0))}
             />
           </FieldRow>
+          <ToggleRow
+            label={rText.stackOnMobile}
+            checked={rawProps.stack_on_mobile !== false}
+            onChange={(v) => setProp('stack_on_mobile', v)}
+          />
         </InspectorSection>
       </>
     );
@@ -287,14 +316,18 @@ export function NodeInspector({
           type="number"
           min={10}
           max={100}
-          value={col.props.width || 100}
+          value={typeof rawProps.width === 'number' ? rawProps.width : col.props.width || 100}
           onChange={(e) => setProp('width', Math.max(10, Math.min(100, Number(e.target.value) || 100)))}
         />
       </FieldRow>
       {renderAlignSelect('left')}
       <FieldRow label={ft.verticalAlign}>
         <CompactSelect
-          value={col.props.vertical_align ?? 'top'}
+          value={
+            typeof rawProps.vertical_align === 'string'
+              ? rawProps.vertical_align
+              : col.props.vertical_align ?? 'top'
+          }
           onChange={(e) => setProp('vertical_align', e.target.value)}
         >
           <option value="top">{ft.top}</option>
@@ -307,7 +340,7 @@ export function NodeInspector({
           type="number"
           min={0}
           max={96}
-          value={typeof col.props.gap === 'number' ? col.props.gap : 16}
+          value={typeof rawProps.gap === 'number' ? rawProps.gap : 16}
           onChange={(e) => setProp('gap', Math.max(0, Number(e.target.value) || 0))}
         />
       </FieldRow>
@@ -1562,6 +1595,66 @@ export function NodeInspector({
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-4">
+        {/* Active device cascade indicator (Anexo C §12) */}
+        <div
+          className={cn(
+            'rounded-[6px] p-2 flex flex-col gap-1.5 border',
+            device === 'desktop'
+              ? 'bg-surface-panel border-border-subtle'
+              : 'bg-[var(--info-bg)] border-border-default',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-text-primary">
+              {device === 'desktop' && <Monitor className="h-3.5 w-3.5" strokeWidth={1.5} />}
+              {device === 'tablet' && <Tablet className="h-3.5 w-3.5" strokeWidth={1.5} />}
+              {device === 'mobile' && <Smartphone className="h-3.5 w-3.5" strokeWidth={1.5} />}
+              <span>{formatMessage(rText.editingDevice, { device: deviceLabel })}</span>
+            </span>
+            <span className="text-[10px] font-mono text-text-secondary tabular-nums">
+              {rText.breakpointHints[device]}
+            </span>
+          </div>
+          <p className="text-[10px] leading-snug text-text-secondary">
+            {device === 'desktop' ? rText.cascadeHint : rText.sharedContentNote}
+          </p>
+
+          {device !== 'desktop' && activeDeviceOverrideKeys.length > 0 && (
+            <div className="pt-1.5 border-t border-border-subtle flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold text-text-primary">
+                  {formatMessage(rText.overrideCount, {
+                    count: activeDeviceOverrideKeys.length,
+                    device: deviceLabel,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onResetDeviceOverrides(location.id, device)}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-text-primary hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                  <span>{formatMessage(rText.resetDeviceOverrides, { device: deviceLabel })}</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {activeDeviceOverrideKeys.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => onResetDeviceOverrides(location.id, device, [key])}
+                    title={`${rText.resetFieldOverride}: ${key}`}
+                    className="inline-flex items-center gap-1 rounded-[4px] bg-surface-elevated border border-border-subtle px-1.5 py-0.5 text-[10px] font-mono text-text-primary hover:bg-state-hover cursor-pointer"
+                  >
+                    <span>{key}</span>
+                    <RotateCcw className="h-2.5 w-2.5 text-text-muted" strokeWidth={1.75} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         {tab === 'content' &&
           (location.kind === 'section' || location.kind === 'inner_columns'
             ? renderSectionOrInnerContent(node as SectionNode | InnerColumnsNode)

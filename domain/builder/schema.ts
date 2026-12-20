@@ -97,6 +97,7 @@ export interface InnerColumnNode {
     align?: 'left' | 'center' | 'right';
     vertical_align?: 'top' | 'center' | 'bottom';
   };
+  responsive?: ResponsiveOverrides;
   children: ElementNode[];
   visibility?: VisibilityConfig;
 }
@@ -113,6 +114,7 @@ export interface InnerColumnsNode {
     padding?: Partial<SpacingBox>;
     margin?: Partial<SpacingBox>;
     background_color?: string;
+    stack_on_mobile?: boolean;
   };
   responsive?: ResponsiveOverrides;
   visibility?: VisibilityConfig;
@@ -136,6 +138,7 @@ export interface ColumnNode {
     align?: 'left' | 'center' | 'right';
     vertical_align?: 'top' | 'center' | 'bottom';
   };
+  responsive?: ResponsiveOverrides;
   children: ColumnChildNode[];
   visibility?: VisibilityConfig;
 }
@@ -157,6 +160,7 @@ export interface SectionNode {
     border_color?: string;
     border_radius?: number;
     shadow?: 'none' | 'sm' | 'md' | 'lg';
+    stack_on_mobile?: boolean;
   };
   responsive?: ResponsiveOverrides;
   visibility?: VisibilityConfig;
@@ -313,6 +317,7 @@ const innerColumnSchema = z.object({
       vertical_align: z.enum(['top', 'center', 'bottom']).optional(),
     })
     .default({ width: 100 }),
+  responsive: responsiveSchema,
   children: z.array(elementNodeSchema).default([]),
   visibility: visibilitySchema,
 });
@@ -327,6 +332,7 @@ const innerColumnsSchema = z.object({
       padding: spacingBoxPartialSchema,
       margin: spacingBoxPartialSchema,
       background_color: z.string().optional(),
+      stack_on_mobile: z.boolean().optional(),
     })
     .default({ columns: 2 }),
   responsive: responsiveSchema,
@@ -347,6 +353,7 @@ const columnSchema = z.object({
       vertical_align: z.enum(['top', 'center', 'bottom']).optional(),
     })
     .default({ width: 100 }),
+  responsive: responsiveSchema,
   children: z.array(z.union([innerColumnsSchema, elementNodeSchema])).default([]),
   visibility: visibilitySchema,
 });
@@ -369,6 +376,7 @@ const sectionSchema = z.object({
         border_color: z.string().optional(),
         border_radius: z.number().min(0).optional(),
         shadow: z.enum(['none', 'sm', 'md', 'lg']).optional(),
+        stack_on_mobile: z.boolean().optional(),
       })
       .default({ columns: 1 }),
   responsive: responsiveSchema,

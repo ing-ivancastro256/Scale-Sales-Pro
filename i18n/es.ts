@@ -836,6 +836,34 @@ export const es = {
       inspectorEmpty:
         'Selecciona una sección, columna o elemento en el lienzo o en Estructura para editar sus propiedades en tiempo real.',
     },
+    b25: {
+      badge: 'Sub-bloque B2.5',
+      undo: 'Deshacer',
+      redo: 'Rehacer',
+      undoShortcut: 'Deshacer (Ctrl+Z)',
+      redoShortcut: 'Rehacer (Ctrl+Y)',
+      undoToast: 'Acción deshecha.',
+      redoToast: 'Acción rehecha.',
+      historyCount: '{past} paso(s) · {future} por rehacer',
+      editingDevice: 'Editando: {device}',
+      breakpointHints: {
+        desktop: '≥ 1024 px',
+        tablet: '768–1023 px',
+        mobile: '≤ 767 px',
+      },
+      cascadeHint:
+        'Escritorio es la base · Tablet sobrescribe escritorio · Móvil sobrescribe tablet.',
+      sharedContentNote:
+        'El contenido y el orden se comparten en los 3 dispositivos; estilos y espaciados se guardan por dispositivo.',
+      overrideBadge: 'Sobrescrito',
+      overrideCount: '{count} ajuste(s) en {device}',
+      resetDeviceOverrides: 'Restablecer {device}',
+      resetFieldOverride: 'Heredar',
+      resetOverridesToast: 'Ajustes de {device} restablecidos a lo heredado.',
+      stackOnMobile: 'Apilar columnas en móvil',
+      nextSubblockNote:
+        'Motor visual B2 completo (B2.1–B2.5). Próximo bloque tras tu aprobación: B3 añadirá la Biblioteca (plantillas, bloques guardables, pop-ups y favoritos).',
+    },
   },
 } as const;
 

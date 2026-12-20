@@ -838,5 +838,33 @@ export const en: TranslationDictionary = {
       inspectorEmpty:
         'Select a section, column, or element on the canvas or Structure tree to edit its properties live.',
     },
+    b25: {
+      badge: 'Sub-block B2.5',
+      undo: 'Undo',
+      redo: 'Redo',
+      undoShortcut: 'Undo (Ctrl+Z)',
+      redoShortcut: 'Redo (Ctrl+Y)',
+      undoToast: 'Action undone.',
+      redoToast: 'Action redone.',
+      historyCount: '{past} step(s) · {future} redo',
+      editingDevice: 'Editing: {device}',
+      breakpointHints: {
+        desktop: '≥ 1024 px',
+        tablet: '768–1023 px',
+        mobile: '≤ 767 px',
+      },
+      cascadeHint:
+        'Desktop is the base · Tablet overrides desktop · Mobile overrides tablet.',
+      sharedContentNote:
+        'Content and order are shared across all 3 devices; styles and spacing save per device.',
+      overrideBadge: 'Overridden',
+      overrideCount: '{count} override(s) on {device}',
+      resetDeviceOverrides: 'Reset {device}',
+      resetFieldOverride: 'Inherit',
+      resetOverridesToast: '{device} overrides reset to inherited values.',
+      stackOnMobile: 'Stack columns on mobile',
+      nextSubblockNote:
+        'Visual builder B2 complete (B2.1–B2.5). Next block after approval: B3 will add the Library (templates, reusable blocks, pop-ups, and favorites).',
+    },
   },
 };

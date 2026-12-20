@@ -58,18 +58,19 @@ function getVerticalAlign(v: 'top' | 'center' | 'bottom' | undefined): string {
 }
 
 function buildGridTemplate(
-  columns: Array<{ props: { width: number } }>,
+  columns: Array<{ width: number }>,
   device: DeviceMode,
+  stackOnMobile = true,
 ): string {
   if (columns.length === 0) return '1fr';
-  if (device === 'mobile') return '1fr';
+  if (device === 'mobile' && stackOnMobile) return '1fr';
   if (device === 'tablet' && columns.length >= 3) {
     return 'repeat(2, minmax(0, 1fr))';
   }
-  const total = columns.reduce((acc, col) => acc + (col.props.width || 1), 0);
+  const total = columns.reduce((acc, col) => acc + (col.width || 1), 0);
   if (total <= 0) return `repeat(${columns.length}, minmax(0, 1fr))`;
   return columns
-    .map((col) => `${Math.max(5, col.props.width || 1)}fr`)
+    .map((col) => `${Math.max(5, col.width || 1)}fr`)
     .join(' ');
 }
 
@@ -280,12 +281,29 @@ function EditableInnerColumnsItem({
         style={{
           display: 'grid',
           width: '100%',
-          gridTemplateColumns: buildGridTemplate(node.columns, device),
+          gridTemplateColumns: buildGridTemplate(
+            node.columns.map((c) => {
+              const cRes = resolveResponsiveProps(
+                c.props as unknown as Record<string, unknown>,
+                c.responsive,
+                device,
+              );
+              return { width: typeof cRes.width === 'number' ? cRes.width : c.props.width };
+            }),
+            device,
+            resolved.stack_on_mobile !== false,
+          ),
           gap: `${gap}px`,
         }}
       >
         {node.columns.map((innerCol) => {
           const icSelected = selectedId === innerCol.id;
+          const icResolved = resolveResponsiveProps(
+            innerCol.props as unknown as Record<string, unknown>,
+            innerCol.responsive,
+            device,
+          );
+          const icHidden = Boolean(innerCol.visibility && innerCol.visibility[device] === false);
           return (
             <div
               key={innerCol.id}
@@ -297,14 +315,20 @@ function EditableInnerColumnsItem({
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '4px',
-                padding: toPaddingCss(innerCol.props.padding, 6),
-                backgroundColor: innerCol.props.background_color,
-                alignItems: getFlexAlign(innerCol.props.align),
-                justifyContent: getVerticalAlign(innerCol.props.vertical_align),
+                gap: `${typeof icResolved.gap === 'number' ? icResolved.gap : 4}px`,
+                padding: toPaddingCss(icResolved.padding as Partial<SpacingBox> | undefined, 6),
+                backgroundColor:
+                  typeof icResolved.background_color === 'string' && icResolved.background_color.trim()
+                    ? icResolved.background_color
+                    : undefined,
+                alignItems: getFlexAlign(icResolved.align as 'left' | 'center' | 'right' | undefined),
+                justifyContent: getVerticalAlign(
+                  icResolved.vertical_align as 'top' | 'center' | 'bottom' | undefined,
+                ),
                 borderRadius: `${settings.borders.radius}px`,
                 minHeight: innerCol.children.length === 0 ? '72px' : undefined,
                 minWidth: 0,
+                opacity: icHidden ? 0.45 : undefined,
                 boxShadow: icSelected
                   ? 'inset 0 0 0 2px var(--editor-select-element)'
                   : 'inset 0 0 0 1px rgba(13,13,13,0.12)',
@@ -468,6 +492,12 @@ function EditableSectionItem({
 
   const renderColumn = (col: ColumnNode) => {
     const colSelected = selectedId === col.id;
+    const colResolved = resolveResponsiveProps(
+      col.props as unknown as Record<string, unknown>,
+      col.responsive,
+      device,
+    );
+    const colHidden = Boolean(col.visibility && col.visibility[device] === false);
     return (
       <div
         key={col.id}
@@ -480,13 +510,19 @@ function EditableSectionItem({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: '4px',
-          padding: toPaddingCss(col.props.padding, 8),
-          backgroundColor: col.props.background_color,
-          alignItems: getFlexAlign(col.props.align),
-          justifyContent: getVerticalAlign(col.props.vertical_align),
+          gap: `${typeof colResolved.gap === 'number' ? colResolved.gap : 4}px`,
+          padding: toPaddingCss(colResolved.padding as Partial<SpacingBox> | undefined, 8),
+          backgroundColor:
+            typeof colResolved.background_color === 'string' && colResolved.background_color.trim()
+              ? colResolved.background_color
+              : undefined,
+          alignItems: getFlexAlign(colResolved.align as 'left' | 'center' | 'right' | undefined),
+          justifyContent: getVerticalAlign(
+            colResolved.vertical_align as 'top' | 'center' | 'bottom' | undefined,
+          ),
           minHeight: col.children.length === 0 ? '92px' : undefined,
           minWidth: 0,
+          opacity: colHidden ? 0.45 : undefined,
           boxShadow: colSelected
             ? 'inset 0 0 0 2px var(--editor-select-element)'
             : 'inset 0 0 0 1px rgba(13,13,13,0.08)',
@@ -635,7 +671,18 @@ function EditableSectionItem({
           marginRight: 'auto',
           padding: toPaddingCss(resolved.padding as Partial<SpacingBox> | undefined, 16),
           display: 'grid',
-          gridTemplateColumns: buildGridTemplate(section.columns, device),
+          gridTemplateColumns: buildGridTemplate(
+            section.columns.map((c) => {
+              const cRes = resolveResponsiveProps(
+                c.props as unknown as Record<string, unknown>,
+                c.responsive,
+                device,
+              );
+              return { width: typeof cRes.width === 'number' ? cRes.width : c.props.width };
+            }),
+            device,
+            resolved.stack_on_mobile !== false,
+          ),
           gap: `${gap}px`,
         }}
       >

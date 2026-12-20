@@ -120,3 +120,28 @@ Este documento registra las decisiones de arquitectura, datos, diseño y alcance
 - Indicador visual atenuado (`opacity-45`) en el lienzo editable cuando un nodo está oculto en el dispositivo activo, permitiendo seleccionarlo para volver a mostrarlo.
 - Aviso de uso honesto en el modo *evergreen* del elemento **Cuenta regresiva**.
 
+---
+
+## Bloque B2.5 — Responsive en cascada y Deshacer/Rehacer (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Cascada responsive real en un único documento (`domain/builder/operations.ts` + `schema.ts`):**
+  - `escritorio` es la base (`node.props`); `tablet` (`768–1023 px`) sobrescribe a escritorio en `node.responsive.tablet`; `móvil` (`≤ 767 px`) sobrescribe a tablet en `node.responsive.mobile`.
+  - `updateNodePropsForDevice` separa automáticamente propiedades visuales/disposición (`RESPONSIVE_PROP_KEYS`) de las propiedades de contenido (`text`, `items`, `blocks`, `src`, `action`, `form_id`, etc.): editar un estilo en móvil o tablet **nunca altera escritorio ni el otro dispositivo**, mientras que el contenido y el orden se comparten en un único documento JSON.
+  - Se añadió `responsive?: ResponsiveOverrides` opcional a `ColumnNode` y `InnerColumnNode` (y sus esquemas Zod) para que los ajustes de columna por dispositivo también queden aislados.
+  - `clearNodeResponsiveOverride` permite restablecer una sobrescritura puntual o todas las de un dispositivo para volver a heredar del nivel superior.
+- **Apilado vertical en móvil configurable (`stack_on_mobile`):** en secciones y columnas internas, las columnas se apilan en 1 columna por defecto en móvil (`stack_on_mobile !== false`) y pueden mantenerse lado a lado desactivando el interruptor en el inspector. Tanto `EditableCanvas` como `PageRenderer` aplican la misma lógica.
+- **Deshacer y Rehacer en sesión (`domain/builder/history.ts`):**
+  - Pila inmutable en memoria con límite de **50 pasos** (*Propuesta* del Anexo C §13). No sustituye al historial de versiones persistido (B4).
+  - Agrupamiento (*coalescing*) de `800 ms` para ediciones consecutivas sobre el mismo campo/nodo (`groupKey`), evitando un paso por tecla al escribir o ajustar valores.
+  - Cubre inserción, eliminación, duplicación, movimiento, arrastrar y soltar, cambio de propiedades (incluidas sobrescrituras responsive), visibilidad, proporciones de columnas, configuración de página, nombre/slug y aplicación de presets.
+  - Atajos de teclado `Ctrl/Cmd+Z` (Deshacer) y `Ctrl/Cmd+Y` / `Ctrl/Cmd+Shift+Z` (Rehacer), respetando el deshacer nativo cuando el foco está dentro de `<input>`, `<textarea>`, `<select>` o campos editables.
+- **Indicadores visuales exclusivos del editor:** barra superior con botones Deshacer/Rehacer, franja discreta sobre el lienzo con dispositivo activo, *breakpoint* y contador de pasos, y cabecera responsive dentro del inspector con lista de campos sobrescritos y botón **Heredar** / **Restablecer**. Todo queda oculto en vista previa y ruta pública.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B2.5
+- Límite de 50 pasos en el historial de sesión Deshacer/Rehacer.
+- Agrupamiento de cambios seguidos en el mismo campo (`800 ms`).
+- Cascada `escritorio -> tablet -> móvil`, *breakpoints* habituales (`≥ 1024 px`, `768–1023 px`, `≤ 767 px`) e interruptor `stack_on_mobile` (activado por defecto).
+- Chips de campos sobrescritos en el inspector con restablecimiento individual o completo por dispositivo.
+
+

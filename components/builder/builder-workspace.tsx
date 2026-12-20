@@ -30,6 +30,7 @@ import {
   Pilcrow,
   PlayCircle,
   Plus,
+  Redo2,
   Save,
   Search,
   Share2,
@@ -39,6 +40,7 @@ import {
   Tablet,
   TextCursorInput,
   Type,
+  Undo2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -63,6 +65,7 @@ import {
 import { migratePageDocument } from '@/domain/builder/migrations';
 import {
   canReorderOrDelete,
+  clearNodeResponsiveOverride,
   countDocumentNodes,
   createBaseElement,
   deleteNode,
@@ -74,8 +77,17 @@ import {
   moveNode,
   updateColumnsWidths,
   updateNodeProps,
+  updateNodePropsForDevice,
   updateNodeVisibility,
 } from '@/domain/builder/operations';
+import {
+  createInitialHistory,
+  recordHistorySnapshot,
+  redoHistory,
+  undoHistory,
+  type BuilderSnapshot,
+  type HistoryState,
+} from '@/domain/builder/history';
 import {
   DndContext,
   DragOverlay,
@@ -276,7 +288,18 @@ function PageEditorSession({
   );
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
+  const [history, setHistory] = useState<HistoryState>(() => createInitialHistory());
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
+  const snapshotRef = useRef<BuilderSnapshot>({
+    doc: initialDoc,
+    settings: initialSettings,
+    name: page.name,
+    slug: page.slug,
+  });
+
+  useEffect(() => {
+    snapshotRef.current = { doc, settings, name: pageName, slug: pageSlug };
+  }, [doc, settings, pageName, pageSlug]);
 
   const locale: 'es' | 'en' = page.locale === 'en' ? 'en' : 'es';
   const publicHref = funnel ? `/preview/${funnel.slug}/${pageSlug || page.slug}` : '/preview/demo/sample-b21';
@@ -309,6 +332,40 @@ function PageEditorSession({
     onDirtyChange(true);
   }, [onDirtyChange]);
 
+  const pushHistory = useCallback((groupKey: string | null = null) => {
+    const prevSnap = snapshotRef.current;
+    const now = Date.now();
+    setHistory((prev) => recordHistorySnapshot(prev, prevSnap, groupKey, now));
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const current = snapshotRef.current;
+    const result = undoHistory(history, current);
+    if (!result.snapshot) return;
+    setHistory(result.history);
+    setDoc(result.snapshot.doc);
+    setSettings(result.snapshot.settings);
+    setPageName(result.snapshot.name);
+    setPageSlug(result.snapshot.slug);
+    snapshotRef.current = result.snapshot;
+    markDirty();
+    pushToast(t.builder.b25.undoToast, 'neutral');
+  }, [history, markDirty, pushToast, t.builder.b25.undoToast]);
+
+  const handleRedo = useCallback(() => {
+    const current = snapshotRef.current;
+    const result = redoHistory(history, current);
+    if (!result.snapshot) return;
+    setHistory(result.history);
+    setDoc(result.snapshot.doc);
+    setSettings(result.snapshot.settings);
+    setPageName(result.snapshot.name);
+    setPageSlug(result.snapshot.slug);
+    snapshotRef.current = result.snapshot;
+    markDirty();
+    pushToast(t.builder.b25.redoToast, 'neutral');
+  }, [history, markDirty, pushToast, t.builder.b25.redoToast]);
+
   useEffect(() => {
     if (saveStatus !== 'dirty') return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -325,11 +382,32 @@ function PageEditorSession({
         if (activeDrag) return;
         if (previewMode) setPreviewMode(false);
         else setSelectedId(null);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTypingTarget =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTypingTarget || activeDrag) return;
+
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+      const lower = e.key.toLowerCase();
+      if (lower === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if (lower === 'y' || (lower === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDrag, previewMode]);
+  }, [activeDrag, previewMode, handleUndo, handleRedo]);
 
   const scrollToNode = useCallback((nodeId: string) => {
     const container = canvasScrollRef.current;
@@ -351,6 +429,7 @@ function PageEditorSession({
   );
 
   const handleAddSection = (columns: ColumnCount) => {
+    pushHistory(null);
     const res = insertSectionAtEnd(doc, columns);
     setDoc(res.document);
     setSelectedId(res.insertedId);
@@ -360,6 +439,7 @@ function PageEditorSession({
   };
 
   const handleAddInnerColumns = (columns: ColumnCount) => {
+    pushHistory(null);
     const res = insertInnerColumnsIntoSelection(doc, selectedId, columns);
     setDoc(res.document);
     setSelectedId(res.insertedId);
@@ -401,6 +481,7 @@ function PageEditorSession({
   );
 
   const handleAddElement = (type: CatalogElementType) => {
+    pushHistory(null);
     const element = createBaseElement(type, locale);
     const res = insertElementIntoSelection(doc, selectedId, element);
     setDoc(res.document);
@@ -413,52 +494,76 @@ function PageEditorSession({
 
   const handleUpdateProps = useCallback(
     (nodeId: string, patch: Record<string, unknown>) => {
-      setDoc((prev) => updateNodeProps(prev, nodeId, patch));
+      const keyList = Object.keys(patch).sort().join(',');
+      pushHistory(`props:${nodeId}:${device}:${keyList}`);
+      setDoc((prev) => updateNodePropsForDevice(prev, nodeId, patch, device));
       markDirty();
     },
-    [markDirty],
+    [device, markDirty, pushHistory],
+  );
+
+  const handleResetDeviceOverrides = useCallback(
+    (nodeId: string, targetDevice: 'tablet' | 'mobile', keys?: string[]) => {
+      pushHistory(null);
+      setDoc((prev) =>
+        clearNodeResponsiveOverride(prev, nodeId, targetDevice, keys),
+      );
+      markDirty();
+      pushToast(
+        formatMessage(t.builder.b25.resetOverridesToast, {
+          device: t.builder.b21.devices[targetDevice],
+        }),
+        'neutral',
+      );
+    },
+    [markDirty, pushHistory, pushToast, t.builder.b21.devices, t.builder.b25.resetOverridesToast],
   );
 
   const handleUpdateVisibility = useCallback(
     (nodeId: string, vis: VisibilityConfig) => {
+      pushHistory(`vis:${nodeId}`);
       setDoc((prev) => updateNodeVisibility(prev, nodeId, vis));
       markDirty();
     },
-    [markDirty],
+    [markDirty, pushHistory],
   );
 
   const handleUpdateColumnWidths = useCallback(
     (containerId: string, widths: number[]) => {
+      pushHistory(`widths:${containerId}`);
       setDoc((prev) => updateColumnsWidths(prev, containerId, widths));
       markDirty();
     },
-    [markDirty],
+    [markDirty, pushHistory],
   );
 
   const handleSettingsChange = useCallback(
     (next: PageSettings) => {
+      pushHistory('settings');
       setSettings(next);
       markDirty();
     },
-    [markDirty],
+    [markDirty, pushHistory],
   );
 
   const handleMetaChange = useCallback(
     (patch: { name?: string; slug?: string }) => {
+      pushHistory('meta');
       if (typeof patch.name === 'string') setPageName(patch.name);
       if (typeof patch.slug === 'string') setPageSlug(patch.slug);
       markDirty();
     },
-    [markDirty],
+    [markDirty, pushHistory],
   );
 
   const handleApplyPreset = useCallback(
     (preset: StylePreset) => {
+      pushHistory(null);
       setSettings((prev) => mergePresetIntoSettings(prev, preset));
       markDirty();
       pushToast(t.builder.b24.pageTab.presetAppliedToast, 'success');
     },
-    [markDirty, pushToast, t.builder.b24.pageTab.presetAppliedToast],
+    [markDirty, pushHistory, pushToast, t.builder.b24.pageTab.presetAppliedToast],
   );
 
   const handleSavePreset = useCallback(
@@ -487,6 +592,7 @@ function PageEditorSession({
   };
 
   const handleDuplicate = (id: string) => {
+    pushHistory(null);
     const res = duplicateNode(doc, id);
     if (!res.duplicatedId) return;
     setDoc(res.document);
@@ -501,6 +607,7 @@ function PageEditorSession({
   const handleMove = (id: string, direction: 'up' | 'down') => {
     const next = moveNode(doc, id, direction);
     if (next === doc) return;
+    pushHistory(null);
     setDoc(next);
     markDirty();
     pushToast(
@@ -511,6 +618,7 @@ function PageEditorSession({
   };
 
   const executeDelete = (id: string) => {
+    pushHistory(null);
     const res = deleteNode(doc, id);
     setDoc(res.document);
     setSelectedId(res.nextSelectedId);
@@ -563,6 +671,7 @@ function PageEditorSession({
     const res = applyDropOperation(doc, payload, target, locale);
     if (!res.changed) return;
 
+    pushHistory(null);
     setDoc(res.document);
     if (res.activeNodeId) {
       setSelectedId(res.activeNodeId);
@@ -639,7 +748,7 @@ function PageEditorSession({
       <div className="rounded-[var(--radius-card)] bg-surface-elevated surface-ring px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-surface-inset px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary shrink-0">
-            {t.builder.b24.badge}
+            {t.builder.b25.badge}
           </span>
           {pageSelector}
 
@@ -663,6 +772,36 @@ function PageEditorSession({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Undo / Redo (session history, Ctrl+Z / Ctrl+Y) */}
+          <div
+            className="inline-flex items-center rounded-[var(--radius-control)] bg-surface-inset p-0.5"
+            aria-label={formatMessage(t.builder.b25.historyCount, {
+              past: history.past.length,
+              future: history.future.length,
+            })}
+          >
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={history.past.length === 0}
+              title={t.builder.b25.undoShortcut}
+              aria-label={t.builder.b25.undo}
+              className="inline-flex items-center justify-center h-7 w-7 rounded-[6px] text-text-primary hover:bg-surface-elevated disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <Undo2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={history.future.length === 0}
+              title={t.builder.b25.redoShortcut}
+              aria-label={t.builder.b25.redo}
+              className="inline-flex items-center justify-center h-7 w-7 rounded-[6px] text-text-primary hover:bg-surface-elevated disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <Redo2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+
           {/* Device selector */}
           <div
             className="inline-flex items-center rounded-[var(--radius-control)] bg-surface-inset p-0.5"
@@ -679,7 +818,7 @@ function PageEditorSession({
                 key={id}
                 type="button"
                 onClick={() => setDevice(id)}
-                title={label}
+                title={`${label} (${t.builder.b25.breakpointHints[id]})`}
                 aria-label={label}
                 className={cn(
                   'inline-flex items-center justify-center h-7 w-7 rounded-[6px] transition-colors cursor-pointer',
@@ -1015,9 +1154,11 @@ function PageEditorSession({
               <NodeInspector
                 doc={doc}
                 location={selectedLoc}
+                device={device}
                 siblingPages={siblingPages}
                 refs={refs}
                 onUpdateProps={handleUpdateProps}
+                onResetDeviceOverrides={handleResetDeviceOverrides}
                 onUpdateVisibility={handleUpdateVisibility}
                 onUpdateColumnWidths={handleUpdateColumnWidths}
                 onMove={handleMove}
@@ -1031,8 +1172,26 @@ function PageEditorSession({
           <div
             ref={canvasScrollRef}
             onClick={() => setSelectedId(null)}
-            className="rounded-[var(--radius-card)] bg-surface-inset border border-border-subtle p-4 sm:p-6 overflow-y-auto overflow-x-auto max-h-[calc(100vh-220px)] min-h-[540px]"
+            className="rounded-[var(--radius-card)] bg-surface-inset border border-border-subtle p-4 sm:p-6 overflow-y-auto overflow-x-auto max-h-[calc(100vh-220px)] min-h-[540px] flex flex-col gap-2.5"
           >
+            {/* Editor-only active device & cascade indicator (hidden in preview mode) */}
+            <div className="mx-auto w-full flex items-center justify-between gap-2 text-[11px] text-text-muted px-1">
+              <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
+                {device === 'desktop' && <Monitor className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                {device === 'tablet' && <Tablet className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                {device === 'mobile' && <Smartphone className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                <span>
+                  {t.builder.b21.devices[device]} · {t.builder.b25.breakpointHints[device]}
+                </span>
+              </span>
+              <span className="tabular-nums hidden sm:inline">
+                {formatMessage(t.builder.b25.historyCount, {
+                  past: history.past.length,
+                  future: history.future.length,
+                })}
+              </span>
+            </div>
+
             <div
               className={cn(
                 'mx-auto w-full rounded-[var(--radius-card)] overflow-visible border border-border-subtle shadow-[var(--shadow-card)] transition-all duration-200',
@@ -1100,7 +1259,7 @@ function PageEditorSession({
           {t.builder.b22.draftOnlyNote}
         </span>
         <span className="flex-1 rounded-[var(--radius-control)] bg-surface-panel px-3 py-2">
-          {t.builder.b24.nextSubblockNote}
+          {t.builder.b25.nextSubblockNote}
         </span>
       </div>
 

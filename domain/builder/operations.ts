@@ -3,10 +3,12 @@ import {
   isInnerColumnsNode,
   type ColumnCount,
   type ColumnNode,
+  type DeviceMode,
   type ElementNode,
   type InnerColumnNode,
   type InnerColumnsNode,
   type PageDocument,
+  type ResponsiveOverrides,
   type SectionNode,
   type VisibilityConfig,
 } from './schema';
@@ -852,4 +854,241 @@ export function updateColumnsWidths(
     }),
   };
 }
+
+/**
+ * Propiedades visuales y de disposición que pueden sobrescribirse por dispositivo
+ * (escritorio base -> tablet -> móvil en cascada, Anexo C §12).
+ * El contenido (textos, ítems, URLs, acciones, enlaces a formularios/calendarios)
+ * siempre vive en `props` y se comparte en un único documento.
+ */
+export const RESPONSIVE_PROP_KEYS = new Set<string>([
+  'font',
+  'font_size',
+  'line_height',
+  'bold',
+  'italic',
+  'underline',
+  'color',
+  'text_color',
+  'align',
+  'vertical_align',
+  'padding',
+  'margin',
+  'padding_x',
+  'padding_y',
+  'gap',
+  'indent',
+  'width_mode',
+  'max_width',
+  'width',
+  'width_percent',
+  'height',
+  'full_width',
+  'background_color',
+  'background_image',
+  'background_overlay',
+  'button_color',
+  'marker_color',
+  'number_color',
+  'card_background',
+  'border_width',
+  'border_color',
+  'border_radius',
+  'radius',
+  'shadow',
+  'thickness',
+  'line_style',
+  'size',
+  'shape',
+  'icon_position',
+  'aspect_ratio',
+  'object_fit',
+  'stack_on_mobile',
+]);
+
+export function isResponsivePropKey(key: string): boolean {
+  return RESPONSIVE_PROP_KEYS.has(key);
+}
+
+function mapNodeById(
+  doc: PageDocument,
+  targetId: string,
+  transform: {
+    section: (node: SectionNode) => SectionNode;
+    column: (node: ColumnNode) => ColumnNode;
+    innerColumns: (node: InnerColumnsNode) => InnerColumnsNode;
+    innerColumn: (node: InnerColumnNode) => InnerColumnNode;
+    element: (node: ElementNode) => ElementNode;
+  },
+): PageDocument {
+  return {
+    ...doc,
+    sections: doc.sections.map((section) => {
+      if (section.id === targetId) return transform.section(section);
+      return {
+        ...section,
+        columns: section.columns.map((col) => {
+          if (col.id === targetId) return transform.column(col);
+          return {
+            ...col,
+            children: col.children.map((child) => {
+              if (isInnerColumnsNode(child)) {
+                if (child.id === targetId) return transform.innerColumns(child);
+                return {
+                  ...child,
+                  columns: child.columns.map((innerCol) => {
+                    if (innerCol.id === targetId) return transform.innerColumn(innerCol);
+                    return {
+                      ...innerCol,
+                      children: innerCol.children.map((el) =>
+                        el.id === targetId ? transform.element(el) : el,
+                      ),
+                    };
+                  }),
+                };
+              }
+              return child.id === targetId ? transform.element(child) : child;
+            }),
+          };
+        }),
+      };
+    }),
+  };
+}
+
+function applyPatchToNode<
+  T extends { props: Record<string, unknown>; responsive?: ResponsiveOverrides },
+>(
+  node: T,
+  patch: Record<string, unknown>,
+  device: DeviceMode,
+): T {
+  if (device === 'desktop') {
+    const nextProps = { ...node.props };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete nextProps[key];
+      else nextProps[key] = value;
+    }
+    return { ...node, props: nextProps };
+  }
+
+  const basePatch: Record<string, unknown> = {};
+  const devicePatch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (isResponsivePropKey(key)) devicePatch[key] = value;
+    else basePatch[key] = value;
+  }
+
+  const nextProps =
+    Object.keys(basePatch).length > 0 ? { ...node.props } : node.props;
+  for (const [key, value] of Object.entries(basePatch)) {
+    if (value === undefined) delete nextProps[key];
+    else nextProps[key] = value;
+  }
+
+  let nextResponsive = node.responsive;
+  if (Object.keys(devicePatch).length > 0) {
+    const currentDeviceOverrides = { ...(node.responsive?.[device] ?? {}) };
+    for (const [key, value] of Object.entries(devicePatch)) {
+      if (value === undefined) delete currentDeviceOverrides[key];
+      else currentDeviceOverrides[key] = value;
+    }
+    nextResponsive = { ...(node.responsive ?? {}) };
+    if (Object.keys(currentDeviceOverrides).length > 0) {
+      nextResponsive[device] = currentDeviceOverrides;
+    } else {
+      delete nextResponsive[device];
+    }
+    if (Object.keys(nextResponsive).length === 0) {
+      nextResponsive = undefined;
+    }
+  }
+
+  return { ...node, props: nextProps, responsive: nextResponsive };
+}
+
+/**
+ * Actualiza propiedades respetando la cascada responsive (Anexo C §12):
+ * - En `desktop`, modifica las propiedades base (`props`).
+ * - En `tablet` o `mobile`, los ajustes visuales/disposición van a `responsive[device]`
+ *   sin alterar escritorio ni el otro dispositivo; el contenido sigue compartido.
+ */
+export function updateNodePropsForDevice(
+  doc: PageDocument,
+  targetId: string,
+  patch: Record<string, unknown>,
+  device: DeviceMode,
+): PageDocument {
+  return mapNodeById(doc, targetId, {
+    section: (node) =>
+      applyPatchToNode(
+        node as unknown as { props: Record<string, unknown>; responsive?: ResponsiveOverrides },
+        patch,
+        device,
+      ) as unknown as SectionNode,
+    column: (node) =>
+      applyPatchToNode(
+        node as unknown as { props: Record<string, unknown>; responsive?: ResponsiveOverrides },
+        patch,
+        device,
+      ) as unknown as ColumnNode,
+    innerColumns: (node) =>
+      applyPatchToNode(
+        node as unknown as { props: Record<string, unknown>; responsive?: ResponsiveOverrides },
+        patch,
+        device,
+      ) as unknown as InnerColumnsNode,
+    innerColumn: (node) =>
+      applyPatchToNode(
+        node as unknown as { props: Record<string, unknown>; responsive?: ResponsiveOverrides },
+        patch,
+        device,
+      ) as unknown as InnerColumnNode,
+    element: (node) => applyPatchToNode(node, patch, device),
+  });
+}
+
+function clearOverridesOnNode<T extends { responsive?: ResponsiveOverrides }>(
+  node: T,
+  device: 'tablet' | 'mobile',
+  keys?: string[],
+): T {
+  const current = node.responsive?.[device];
+  if (!current) return node;
+
+  const nextResponsive: ResponsiveOverrides = { ...(node.responsive ?? {}) };
+  if (!keys || keys.length === 0) {
+    delete nextResponsive[device];
+  } else {
+    const nextDevice = { ...current };
+    for (const k of keys) delete nextDevice[k];
+    if (Object.keys(nextDevice).length > 0) nextResponsive[device] = nextDevice;
+    else delete nextResponsive[device];
+  }
+
+  return {
+    ...node,
+    responsive: Object.keys(nextResponsive).length > 0 ? nextResponsive : undefined,
+  };
+}
+
+/**
+ * Elimina sobrescrituras responsive (todas o de campos concretos) en tablet o móvil
+ * para que vuelvan a heredar el valor de escritorio/tablet.
+ */
+export function clearNodeResponsiveOverride(
+  doc: PageDocument,
+  targetId: string,
+  device: 'tablet' | 'mobile',
+  keys?: string[],
+): PageDocument {
+  return mapNodeById(doc, targetId, {
+    section: (node) => clearOverridesOnNode(node, device, keys),
+    column: (node) => clearOverridesOnNode(node, device, keys),
+    innerColumns: (node) => clearOverridesOnNode(node, device, keys),
+    innerColumn: (node) => clearOverridesOnNode(node, device, keys),
+    element: (node) => clearOverridesOnNode(node, device, keys),
+  });
+}
+
 
