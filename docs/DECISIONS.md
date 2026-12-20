@@ -30,3 +30,16 @@ Este documento registra las decisiones de arquitectura, datos, diseño y alcance
 2. Activar RLS por `organization_id` y mover `platform_admins`, `webhook_events`, `integration_secrets`, `audit_log` y datos de cobro de afiliados a acceso solo servidor.
 3. Implementar `repositories/supabase.ts` cumpliendo las mismas interfaces de `repositories/interfaces.ts`.
 4. Reemplazar `localAuthService` por Supabase Auth y `localBackupService` por la importación directa del archivo JSON exportado.
+
+---
+
+## Bloque B1 — Shell y Dashboard (19 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+- **Gráficos con `recharts` (`components/dashboard/trend-chart.tsx`):** línea monocromática (`#0D0D0D` claro / `#EDEDED` oscuro) con relleno degradado suave y serie comparativa del periodo anterior punteada (`--chart-prev`), respetando el Anexo B §3 y §11.
+- **Ampliación de repositorios (`repositories/interfaces.ts` y `local.ts`):** se expusieron repositorios filtrados por `organization_id` para `opportunities`, `sale_payments`, `activities`, `contact_events`, `visitors`, `sessions`, `attribution`, `appointment_types`, `card_links` y `form_submissions`, manteniendo intactas todas las interfaces de B0.
+- **Cálculo financiero sin conversión de monedas (`domain/dashboard.ts`):** siguiendo el Anexo A §10, los totales se agrupan por moneda (`soldCents`, `collectedCents`, `pendingCents` y `overdueCents` calculado al vuelo según `due_date < hoy`).
+- **Visibilidad de cobros por plan (`crm_payments`):** en la Fase A se muestran los totales locales calculados para validar la distinción financiero-contable del PRD §18 criterio #3, acompañados de una nota explícita cuando el plan actual no tiene `crm_payments` (`FREE`/`STARTER`). La restricción interactiva completa se activa en B10/B13.
+- **Navegación del shell (`components/shell/app-shell.tsx`):** barra lateral de `256px` con los módulos reales del PRD §10 y Anexo B §6.4 (Dashboard, Tarjeta virtual, Embudos, Biblioteca, Formularios, Calendario, CRM, Analítica, Integraciones, Configuración y Ayuda), tarjeta de actualización de plan al pie para `FREE` y `STARTER`, buscador global en tiempo real, campana de alertas reales y menú de usuario con tema, idioma y salida.
+- **Vistas base de módulos futuros (`components/shell/module-preview.tsx`):** muestran únicamente los conteos reales en `IndexedDB` y el bloque asignado, sin adelantar ni simular lógica de B2–B14.
+

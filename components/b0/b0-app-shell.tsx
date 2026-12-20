@@ -3,7 +3,7 @@
 import { useApp } from '@/components/providers/app-providers';
 import { AuthScreen } from '@/components/b0/auth-screen';
 import { OnboardingScreen } from '@/components/b0/onboarding-screen';
-import { B0Workspace } from '@/components/b0/b0-workspace';
+import { AppShell } from '@/components/shell/app-shell';
 import { BrandMark } from '@/components/ui/brand-mark';
 
 export function B0AppShell() {
@@ -26,5 +26,5 @@ export function B0AppShell() {
     return <OnboardingScreen />;
   }
 
-  return <B0Workspace />;
+  return <AppShell />;
 }

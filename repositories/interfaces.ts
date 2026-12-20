@@ -72,4 +72,14 @@ export interface RepositoryBundle {
   stylePresets: TenantRepository<DatabaseSchema['style_presets']>;
   pipelines: TenantRepository<DatabaseSchema['pipelines']>;
   pipelineStages: TenantRepository<DatabaseSchema['pipeline_stages']>;
+  opportunities: TenantRepository<DatabaseSchema['opportunities']>;
+  salePayments: TenantRepository<DatabaseSchema['sale_payments']>;
+  activities: TenantRepository<DatabaseSchema['activities']>;
+  contactEvents: TenantRepository<DatabaseSchema['contact_events']>;
+  visitors: TenantRepository<DatabaseSchema['visitors']>;
+  sessions: TenantRepository<DatabaseSchema['sessions']>;
+  attribution: TenantRepository<DatabaseSchema['attribution']>;
+  appointmentTypes: TenantRepository<DatabaseSchema['appointment_types']>;
+  cardLinks: TenantRepository<DatabaseSchema['card_links']>;
+  formSubmissions: TenantRepository<DatabaseSchema['form_submissions']>;
 }
