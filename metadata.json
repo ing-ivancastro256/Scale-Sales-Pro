@@ -1,0 +1,6 @@
+{
+  "name": "Scale Sales Pro",
+  "description": "Plataforma SaaS multi-tenant para embudos de venta, tarjeta virtual, formularios, calendario, CRM y tracking con atribución.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
