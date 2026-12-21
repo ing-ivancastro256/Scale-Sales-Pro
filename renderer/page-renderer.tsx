@@ -36,11 +36,14 @@ export interface PageRendererProps {
   device?: DeviceMode;
   locale: 'es' | 'en';
   funnelId?: string;
+  pageId?: string | null;
+  formMode?: 'preview' | 'live';
   refs?: RendererRefs;
   labels?: PageRendererLabels;
   onButtonClick?: (elementId: string, action: ButtonAction | undefined) => void;
   onPopupOpen?: (elementId: string, popupId: string) => void;
   onCountdownExpire?: (elementId: string, action: string, target: string) => void;
+  onRequestNextPage?: () => void;
   className?: string;
 }
 
@@ -329,9 +332,12 @@ export function PageRenderer({
   funnelId,
   refs,
   labels,
+  pageId,
+  formMode,
   onButtonClick,
   onPopupOpen,
   onCountdownExpire,
+  onRequestNextPage,
   className,
 }: PageRendererProps) {
   const defaultLabels = useMemo(
@@ -371,6 +377,8 @@ export function PageRenderer({
       device,
       locale,
       funnelId,
+      pageId,
+      formMode,
       refs,
       labels: {
         unknownNode: defaultLabels.unknownNode,
@@ -380,8 +388,22 @@ export function PageRenderer({
       onButtonClick,
       onPopupOpen,
       onCountdownExpire,
+      onRequestNextPage,
     }),
-    [settings, device, locale, funnelId, refs, defaultLabels, onButtonClick, onPopupOpen, onCountdownExpire],
+    [
+      settings,
+      device,
+      locale,
+      funnelId,
+      pageId,
+      formMode,
+      refs,
+      defaultLabels,
+      onButtonClick,
+      onPopupOpen,
+      onCountdownExpire,
+      onRequestNextPage,
+    ],
   );
 
   return (

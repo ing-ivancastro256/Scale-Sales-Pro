@@ -35,6 +35,7 @@ interface EditableCanvasProps {
   onMove: (id: string, direction: 'up' | 'down') => void;
   onDuplicate: (id: string) => void;
   onRequestDelete: (id: string) => void;
+  onSaveSectionAsBlock?: (sectionId: string) => void;
 }
 
 function toPaddingCss(box: Partial<SpacingBox> | undefined, fallback = 0): string {
@@ -415,6 +416,7 @@ function EditableSectionItem({
   onMove,
   onDuplicate,
   onRequestDelete,
+  onSaveSectionAsBlock,
 }: {
   section: SectionNode;
   document: PageDocument;
@@ -425,7 +427,7 @@ function EditableSectionItem({
   selectedId: string | null;
   activeDrag: DragPayload | null;
   ctx: RendererContext;
-  ribbonLabels: { moveUp: string; moveDown: string; duplicate: string; delete: string };
+  ribbonLabels: { moveUp: string; moveDown: string; duplicate: string; delete: string; saveAsBlock?: string };
   dragLabel: string;
   sectionLabel: string;
   innerColumnsLabel: string;
@@ -434,6 +436,7 @@ function EditableSectionItem({
   onMove: (id: string, direction: 'up' | 'down') => void;
   onDuplicate: (id: string) => void;
   onRequestDelete: (id: string) => void;
+  onSaveSectionAsBlock?: (sectionId: string) => void;
 }) {
   const isSelected = selectedId === section.id;
   const payload: DragPayload = {
@@ -658,6 +661,9 @@ function EditableSectionItem({
           onMoveUp={() => onMove(section.id, 'up')}
           onMoveDown={() => onMove(section.id, 'down')}
           onDuplicate={() => onDuplicate(section.id)}
+          onSaveAsBlock={
+            onSaveSectionAsBlock ? () => onSaveSectionAsBlock(section.id) : undefined
+          }
           onDelete={() => onRequestDelete(section.id)}
         />
       </div>
@@ -709,6 +715,7 @@ export function EditableCanvas({
   onMove,
   onDuplicate,
   onRequestDelete,
+  onSaveSectionAsBlock,
 }: EditableCanvasProps) {
   const { t } = useApp();
 
@@ -798,7 +805,10 @@ export function EditableCanvas({
                 selectedId={selectedId}
                 activeDrag={activeDrag}
                 ctx={ctx}
-                ribbonLabels={t.builder.b22.ribbon}
+                ribbonLabels={{
+                  ...t.builder.b22.ribbon,
+                  saveAsBlock: t.builder.b3.saveSectionAsBlock,
+                }}
                 dragLabel={t.builder.b23.dragHandle}
                 sectionLabel={`${t.builder.b22.nodeNames.section} ${idx + 1}`}
                 innerColumnsLabel={t.builder.b22.nodeNames.inner_columns}
@@ -807,6 +817,7 @@ export function EditableCanvas({
                 onMove={onMove}
                 onDuplicate={onDuplicate}
                 onRequestDelete={onRequestDelete}
+                onSaveSectionAsBlock={onSaveSectionAsBlock}
               />
               <SectionDropSlot
                 id={`slot:canvas:section:${idx + 1}`}

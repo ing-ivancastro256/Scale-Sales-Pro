@@ -1,6 +1,7 @@
 'use client';
 
 import type { LocaleCode } from '@/i18n';
+import type { PageDocument, PageSettings } from '@/domain/builder/schema';
 
 /**
  * localStorage SOLO almacena datos pequeños (Anexo A §1):
@@ -76,4 +77,97 @@ export const localPrefsStore = {
     this.setSessionUserId(null);
     this.setActiveOrgId(null);
   },
+
+  getRecoveryDraft(pageId: string): LocalRecoveryDraft | null {
+    if (!canUseStorage() || !pageId) return null;
+    try {
+      const raw = window.localStorage.getItem(`ssp_recovery_${pageId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LocalRecoveryDraft;
+      if (!parsed || typeof parsed.savedAt !== 'string' || !parsed.doc) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  },
+  setRecoveryDraft(pageId: string, draft: LocalRecoveryDraft): void {
+    if (!canUseStorage() || !pageId) return;
+    try {
+      window.localStorage.setItem(`ssp_recovery_${pageId}`, JSON.stringify(draft));
+    } catch {
+      // Ignore quota errors on temporary crash-recovery copy
+    }
+  },
+  clearRecoveryDraft(pageId: string): void {
+    if (!canUseStorage() || !pageId) return;
+    window.localStorage.removeItem(`ssp_recovery_${pageId}`);
+  },
+
+  getVisitorId(orgId: string): string | null {
+    if (!canUseStorage() || !orgId) return null;
+    return window.localStorage.getItem(`ssp_visitor_${orgId}`);
+  },
+  setVisitorId(orgId: string, visitorId: string): void {
+    if (!canUseStorage() || !orgId) return;
+    window.localStorage.setItem(`ssp_visitor_${orgId}`, visitorId);
+  },
+
+  getSessionState(orgId: string): LocalSessionState | null {
+    if (!canUseStorage() || !orgId) return null;
+    try {
+      const raw = window.localStorage.getItem(`ssp_session_${orgId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LocalSessionState;
+      if (!parsed || typeof parsed.sessionId !== 'string' || typeof parsed.lastActiveAt !== 'string') {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  },
+  setSessionState(orgId: string, state: LocalSessionState): void {
+    if (!canUseStorage() || !orgId) return;
+    try {
+      window.localStorage.setItem(`ssp_session_${orgId}`, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors on tiny session pointer
+    }
+  },
+
+  getConsentChoice(orgId: string): 'unknown' | 'granted' | 'denied' {
+    if (!canUseStorage() || !orgId) return 'unknown';
+    const raw = window.localStorage.getItem(`ssp_consent_${orgId}`);
+    if (raw === 'granted' || raw === 'denied') return raw;
+    return 'unknown';
+  },
+  setConsentChoice(orgId: string, status: 'unknown' | 'granted' | 'denied'): void {
+    if (!canUseStorage() || !orgId) return;
+    window.localStorage.setItem(`ssp_consent_${orgId}`, status);
+  },
 };
+
+export interface LocalRecoveryDraft {
+  doc: PageDocument;
+  settings: PageSettings;
+  name: string;
+  slug: string;
+  savedAt: string;
+}
+
+export interface LocalUtmSnapshot {
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_term: string | null;
+  utm_content: string | null;
+}
+
+export interface LocalSessionState {
+  sessionId: string;
+  startedAt: string;
+  lastActiveAt: string;
+  referrer: string | null;
+  landingUrl: string | null;
+  utm: LocalUtmSnapshot;
+}

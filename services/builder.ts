@@ -15,7 +15,6 @@ import {
   type PageSettings,
 } from '@/domain/builder/schema';
 import { generateId, nowUtc } from '@/domain/ids';
-import { dbGetAll } from '@/lib/db/indexeddb';
 import { localRepositories } from '@/repositories/local';
 
 export interface BuilderReferences {
@@ -31,19 +30,19 @@ export interface BuilderReferences {
  */
 export async function loadBuilderReferences(
   organizationId: string,
+  locale?: 'es' | 'en',
 ): Promise<BuilderReferences> {
-  const [forms, appointmentTypes, stylePresets, allLibrary] = await Promise.all([
+  const [forms, appointmentTypes, stylePresets, allPopups] = await Promise.all([
     localRepositories.forms.listByOrganization(organizationId),
     localRepositories.appointmentTypes.listByOrganization(organizationId),
     localRepositories.stylePresets.listByOrganization(organizationId),
-    dbGetAll('library_resources'),
+    localRepositories.libraryResources.listAvailable(organizationId, 'popup'),
   ]);
 
-  const popups = allLibrary.filter(
-    (item) =>
-      item.resource_type === 'popup' &&
-      (item.is_system || item.organization_id === organizationId),
-  );
+  const popups = allPopups.filter((item) => {
+    if (item.is_system && locale) return item.locale === locale;
+    return true;
+  });
 
   return { forms, appointmentTypes, stylePresets, popups };
 }

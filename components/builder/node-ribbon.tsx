@@ -2,7 +2,7 @@
 
 import React from 'react';
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, Copy, GripVertical, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookmarkPlus, Copy, GripVertical, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface NodeRibbonProps {
@@ -15,6 +15,7 @@ interface NodeRibbonProps {
     moveDown: string;
     duplicate: string;
     delete: string;
+    saveAsBlock?: string;
   };
   dragHandleProps?: {
     label: string;
@@ -24,6 +25,7 @@ interface NodeRibbonProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onDuplicate: () => void;
+  onSaveAsBlock?: () => void;
   onDelete: () => void;
   positionClass?: string;
 }
@@ -43,6 +45,7 @@ export function NodeRibbon({
   onMoveUp,
   onMoveDown,
   onDuplicate,
+  onSaveAsBlock,
   onDelete,
   positionClass,
 }: NodeRibbonProps) {
@@ -103,6 +106,17 @@ export function NodeRibbon({
       >
         <ArrowDown className="h-3 w-3" strokeWidth={2} />
       </button>
+      {onSaveAsBlock && (
+        <button
+          type="button"
+          onClick={stop(onSaveAsBlock)}
+          title={labels.saveAsBlock ?? labels.duplicate}
+          aria-label={labels.saveAsBlock ?? labels.duplicate}
+          className="h-5 w-5 inline-flex items-center justify-center rounded hover:bg-white/20 cursor-pointer"
+        >
+          <BookmarkPlus className="h-3 w-3" strokeWidth={2} />
+        </button>
+      )}
       <button
         type="button"
         onClick={stop(onDuplicate)}

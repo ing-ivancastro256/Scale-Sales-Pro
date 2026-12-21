@@ -39,6 +39,7 @@ import type {
 import { dbCount, dbPutMany, localAuthPut } from '@/lib/db/indexeddb';
 import { localPrefsStore } from '@/lib/db/local-storage';
 import { localSimulatedHash, nowUtc } from '@/domain/ids';
+import { ensureSystemLibrarySeeded } from './library-seed';
 
 export const SEED_VERSION = '2026-12-19-b0-v1';
 
@@ -1138,4 +1139,6 @@ export async function ensureDatabaseSeeded(): Promise<void> {
   } else if (!currentVersion) {
     localPrefsStore.setSeedVersion(SEED_VERSION);
   }
+
+  await ensureSystemLibrarySeeded();
 }

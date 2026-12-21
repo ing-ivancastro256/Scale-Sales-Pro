@@ -1,13 +1,22 @@
 import type {
+  CustomDomain,
   DatabaseSchema,
+  EmailTemplate,
+  FunnelShare,
+  LibraryCategory,
+  LibraryFavorite,
+  LibraryResource,
+  LibraryResourceType,
   Organization,
   OrganizationMember,
+  PageVersion,
   Plan,
   PlanCode,
   PlanEntitlement,
   PlanOffer,
   PlanPrice,
   Profile,
+  PublishedSnapshot,
   SupportedLocale,
   TableName,
   TenantEntity,
@@ -39,6 +48,70 @@ export interface PlansRepository {
   listAllEntitlements(): Promise<PlanEntitlement[]>;
 }
 
+export interface LibraryResourcesRepository {
+  listAvailable(
+    organizationId: string,
+    resourceType?: LibraryResourceType,
+  ): Promise<LibraryResource[]>;
+  getById(id: string): Promise<LibraryResource | undefined>;
+  upsert(resource: LibraryResource): Promise<LibraryResource>;
+  deletePersonal(organizationId: string, id: string): Promise<void>;
+}
+
+export interface LibraryCategoriesRepository {
+  listAvailable(
+    organizationId: string,
+    resourceType?: LibraryResourceType,
+  ): Promise<LibraryCategory[]>;
+  upsert(category: LibraryCategory): Promise<LibraryCategory>;
+  deletePersonal(organizationId: string, id: string): Promise<void>;
+}
+
+export interface LibraryFavoritesRepository {
+  listByUser(organizationId: string, userId: string): Promise<LibraryFavorite[]>;
+  toggle(
+    organizationId: string,
+    userId: string,
+    resourceId: string,
+  ): Promise<boolean>;
+}
+
+export interface PageVersionsRepository {
+  listByPage(organizationId: string, pageId: string): Promise<PageVersion[]>;
+  getById(organizationId: string, id: string): Promise<PageVersion | undefined>;
+  upsert(version: PageVersion): Promise<PageVersion>;
+  delete(organizationId: string, id: string): Promise<void>;
+}
+
+export interface PublishedSnapshotsRepository {
+  listByPage(organizationId: string, pageId: string): Promise<PublishedSnapshot[]>;
+  getById(organizationId: string, id: string): Promise<PublishedSnapshot | undefined>;
+  upsert(snapshot: PublishedSnapshot): Promise<PublishedSnapshot>;
+  delete(organizationId: string, id: string): Promise<void>;
+}
+
+export interface FunnelSharesRepository {
+  listByFunnel(organizationId: string, funnelId: string): Promise<FunnelShare[]>;
+  getByToken(token: string): Promise<FunnelShare | undefined>;
+  upsert(share: FunnelShare): Promise<FunnelShare>;
+  delete(organizationId: string, id: string): Promise<void>;
+}
+
+export interface CustomDomainsRepository {
+  listByOrganization(organizationId: string): Promise<CustomDomain[]>;
+  getById(organizationId: string, id: string): Promise<CustomDomain | undefined>;
+  getByDomain(domain: string): Promise<CustomDomain | undefined>;
+  upsert(record: CustomDomain): Promise<CustomDomain>;
+  delete(organizationId: string, id: string): Promise<void>;
+  countByOrganization(organizationId: string): Promise<number>;
+}
+
+export interface EmailTemplatesRepository {
+  listAvailable(organizationId: string): Promise<EmailTemplate[]>;
+  upsert(template: EmailTemplate): Promise<EmailTemplate>;
+  deletePersonal(organizationId: string, id: string): Promise<void>;
+}
+
 export interface TenantRepository<T extends TenantEntity> {
   listByOrganization(organizationId: string): Promise<T[]>;
   getById(organizationId: string, id: string): Promise<T | undefined>;
@@ -59,6 +132,12 @@ export interface RepositoryBundle {
   organizations: OrganizationsRepository;
   plans: PlansRepository;
   system: SystemRepository;
+  libraryResources: LibraryResourcesRepository;
+  libraryCategories: LibraryCategoriesRepository;
+  libraryFavorites: LibraryFavoritesRepository;
+  pageVersions: PageVersionsRepository;
+  publishedSnapshots: PublishedSnapshotsRepository;
+  funnelShares: FunnelSharesRepository;
   funnels: TenantRepository<DatabaseSchema['funnels']>;
   funnelPages: TenantRepository<DatabaseSchema['funnel_pages']>;
   forms: TenantRepository<DatabaseSchema['forms']>;
@@ -80,6 +159,20 @@ export interface RepositoryBundle {
   sessions: TenantRepository<DatabaseSchema['sessions']>;
   attribution: TenantRepository<DatabaseSchema['attribution']>;
   appointmentTypes: TenantRepository<DatabaseSchema['appointment_types']>;
+  availabilityRules: TenantRepository<DatabaseSchema['availability_rules']>;
+  blockedDates: TenantRepository<DatabaseSchema['blocked_dates']>;
   cardLinks: TenantRepository<DatabaseSchema['card_links']>;
   formSubmissions: TenantRepository<DatabaseSchema['form_submissions']>;
+  consentRecords: TenantRepository<DatabaseSchema['consent_records']>;
+  contactNotes: TenantRepository<DatabaseSchema['contact_notes']>;
+  tags: TenantRepository<DatabaseSchema['tags']>;
+  contactTags: TenantRepository<DatabaseSchema['contact_tags']>;
+  customFieldDefinitions: TenantRepository<DatabaseSchema['custom_field_definitions']>;
+  savedViews: TenantRepository<DatabaseSchema['saved_views']>;
+  customDomains: CustomDomainsRepository;
+  integrations: TenantRepository<DatabaseSchema['integrations']>;
+  emailTemplates: EmailTemplatesRepository;
+  emailLog: TenantRepository<DatabaseSchema['email_log']>;
+  apiKeys: TenantRepository<DatabaseSchema['api_keys']>;
+  outboundWebhooks: TenantRepository<DatabaseSchema['outbound_webhooks']>;
 }

@@ -1,0 +1,70 @@
+'use client';
+
+import type { AnalyticsDataset } from '@/domain/analytics';
+import { localRepositories } from '@/repositories/local';
+
+export async function loadAnalyticsDataset(organizationId: string): Promise<AnalyticsDataset> {
+  const [
+    funnels,
+    funnelPages,
+    forms,
+    formSubmissions,
+    virtualCards,
+    cardLinks,
+    appointmentTypes,
+    appointments,
+    contacts,
+    pipelines,
+    pipelineStages,
+    opportunities,
+    sales,
+    salePayments,
+    activities,
+    visitors,
+    sessions,
+    trackingEvents,
+    attribution,
+  ] = await Promise.all([
+    localRepositories.funnels.listByOrganization(organizationId),
+    localRepositories.funnelPages.listByOrganization(organizationId),
+    localRepositories.forms.listByOrganization(organizationId),
+    localRepositories.formSubmissions.listByOrganization(organizationId),
+    localRepositories.virtualCards.listByOrganization(organizationId),
+    localRepositories.cardLinks.listByOrganization(organizationId),
+    localRepositories.appointmentTypes.listByOrganization(organizationId),
+    localRepositories.appointments.listByOrganization(organizationId),
+    localRepositories.contacts.listByOrganization(organizationId),
+    localRepositories.pipelines.listByOrganization(organizationId),
+    localRepositories.pipelineStages.listByOrganization(organizationId),
+    localRepositories.opportunities.listByOrganization(organizationId),
+    localRepositories.sales.listByOrganization(organizationId),
+    localRepositories.salePayments.listByOrganization(organizationId),
+    localRepositories.activities.listByOrganization(organizationId),
+    localRepositories.visitors.listByOrganization(organizationId),
+    localRepositories.sessions.listByOrganization(organizationId),
+    localRepositories.trackingEvents.listByOrganization(organizationId),
+    localRepositories.attribution.listByOrganization(organizationId),
+  ]);
+
+  return {
+    funnels,
+    funnelPages,
+    forms,
+    formSubmissions,
+    virtualCards,
+    cardLinks,
+    appointmentTypes,
+    appointments,
+    contacts,
+    pipelines,
+    pipelineStages,
+    opportunities,
+    sales,
+    salePayments,
+    activities,
+    visitors,
+    sessions,
+    trackingEvents,
+    attribution,
+  };
+}

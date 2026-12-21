@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   AlertCircle,
   AppWindow,
+  BookOpen,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   EyeOff,
   Heading,
   HelpCircle,
+  History,
   Image as ImageIcon,
   Layers,
   List,
@@ -31,6 +33,8 @@ import {
   PlayCircle,
   Plus,
   Redo2,
+  Rocket,
+  RotateCcw,
   Save,
   Search,
   Share2,
@@ -44,7 +48,14 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type { Funnel, FunnelPage, StylePreset } from '@/types/database';
+import type {
+  Funnel,
+  FunnelPage,
+  LibraryCategory,
+  LibraryResource,
+  PageVersion,
+  StylePreset,
+} from '@/types/database';
 import {
   CURRENT_SCHEMA_VERSION,
   FULL_CATALOG_ELEMENT_TYPES,
@@ -111,9 +122,35 @@ import {
   createLinkedFormForBuilder,
   loadBuilderReferences,
   saveGlobalStylePreset,
-  savePageDraft,
   type BuilderReferences,
 } from '@/services/builder';
+import {
+  AUTOSAVE_DEBOUNCE_MS,
+  hasUnpublishedDraftChanges,
+  validateBeforePublish,
+  type PublishWarning,
+} from '@/domain/builder/publishing';
+import {
+  clearLocalRecoveryCopy,
+  loadPagePublicationInfo,
+  publishPageSnapshot,
+  readNewerRecoveryCopy,
+  restorePageVersion,
+  saveLocalRecoveryCopy,
+  savePageDraftAndVersion,
+} from '@/services/publishing';
+import type { LocalRecoveryDraft } from '@/lib/db/local-storage';
+import {
+  clonePageDocumentForInsert,
+  cloneSectionBlockForInsert,
+  extractBlockSection,
+  extractPageDocumentFromResource,
+} from '@/domain/builder/library';
+import {
+  loadLibrarySnapshot,
+  savePageAsPersonalTemplate,
+  saveSectionAsPersonalBlock,
+} from '@/services/library';
 import { PageRenderer } from '@/renderer/page-renderer';
 import { useApp } from '@/components/providers/app-providers';
 import { Button } from '@/components/ui/button';
@@ -124,6 +161,13 @@ import { StructureTree } from './structure-tree';
 import { PageSettingsPanel } from './page-settings-panel';
 import { NodeInspector } from './node-inspector';
 import { B21PreviewWorkbench } from './b21-preview-workbench';
+import { LibraryBrowser } from './library-browser';
+import { SaveLibraryResourceModal } from './save-library-resource-modal';
+import { PopupRuntimeModal } from './popup-runtime-modal';
+import { CreateFunnelModal } from './create-funnel-modal';
+import { PublishConfirmModal } from './publish-confirm-modal';
+import { VersionHistoryModal } from './version-history-modal';
+import { ShareFunnelModal } from './share-funnel-modal';
 import { formatMessage } from '@/i18n';
 import { cn } from '@/lib/utils';
 
@@ -243,6 +287,8 @@ interface BuilderWorkspaceProps {
   funnels: Funnel[];
   funnelPages: FunnelPage[];
   onDataChanged: () => Promise<void>;
+  onGoToPlans?: () => void;
+  initialSelectedPageId?: string | null;
 }
 
 interface PageEditorSessionProps {
@@ -255,6 +301,7 @@ interface PageEditorSessionProps {
   onDirtyChange: (dirty: boolean) => void;
   pageSelector: React.ReactNode;
   onOpenInspectorMode: () => void;
+  onOpenNewFunnel: () => void;
 }
 
 function PageEditorSession({
@@ -267,8 +314,9 @@ function PageEditorSession({
   onDirtyChange,
   pageSelector,
   onOpenInspectorMode,
+  onOpenNewFunnel,
 }: PageEditorSessionProps) {
-  const { t, pushToast } = useApp();
+  const { session, t, pushToast } = useApp();
   const [doc, setDoc] = useState<PageDocument>(initialDoc);
   const [settings, setSettings] = useState<PageSettings>(initialSettings);
   const [pageName, setPageName] = useState<string>(page.name);
@@ -278,6 +326,21 @@ function PageEditorSession({
     initialDoc.sections[0]?.id ?? null,
   );
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [lastSaveKind, setLastSaveKind] = useState<'manual' | 'autosave'>('manual');
+  const [dirtyTick, setDirtyTick] = useState(0);
+  const [isPublished, setIsPublished] = useState<boolean>(page.status === 'published');
+  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState<boolean>(
+    page.status !== 'published',
+  );
+  const [publishing, setPublishing] = useState(false);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [publishWarnings, setPublishWarnings] = useState<PublishWarning[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [recoveryDraft, setRecoveryDraft] = useState<LocalRecoveryDraft | null>(() =>
+    readNewerRecoveryCopy(page),
+  );
   const [device, setDevice] = useState<DeviceMode>('desktop');
   const [previewMode, setPreviewMode] = useState(false);
   const [showStructure, setShowStructure] = useState(true);
@@ -289,6 +352,12 @@ function PageEditorSession({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [history, setHistory] = useState<HistoryState>(() => createInitialHistory());
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [saveBlockSectionId, setSaveBlockSectionId] = useState<string | null>(null);
+  const [libraryCategories, setLibraryCategories] = useState<LibraryCategory[]>([]);
+  const [savingLibraryItem, setSavingLibraryItem] = useState(false);
+  const [previewPopupId, setPreviewPopupId] = useState<string | null>(null);
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
   const snapshotRef = useRef<BuilderSnapshot>({
     doc: initialDoc,
@@ -296,17 +365,32 @@ function PageEditorSession({
     name: page.name,
     slug: page.slug,
   });
+  const currentPageRef = useRef<FunnelPage>(page);
+  const latestSnapshotRef = useRef<unknown | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef<number>(0);
 
   useEffect(() => {
     snapshotRef.current = { doc, settings, name: pageName, slug: pageSlug };
   }, [doc, settings, pageName, pageSlug]);
 
+  useEffect(() => {
+    currentPageRef.current = page;
+  }, [page]);
+
   const locale: 'es' | 'en' = page.locale === 'en' ? 'en' : 'es';
   const publicHref = funnel ? `/preview/${funnel.slug}/${pageSlug || page.slug}` : '/preview/demo/sample-b21';
+  const draftPreviewHref = `${publicHref}?mode=draft`;
+  const actorUserId = session?.user.id ?? 'local';
+
+  const refreshReferences = useCallback(async () => {
+    const loaded = await loadBuilderReferences(page.organization_id, locale);
+    setRefs(loaded);
+  }, [page.organization_id, locale]);
 
   useEffect(() => {
     let active = true;
-    loadBuilderReferences(page.organization_id)
+    loadBuilderReferences(page.organization_id, locale)
       .then((loaded) => {
         if (active) setRefs(loaded);
       })
@@ -314,7 +398,40 @@ function PageEditorSession({
     return () => {
       active = false;
     };
-  }, [page.organization_id]);
+  }, [page.organization_id, locale]);
+
+  useEffect(() => {
+    let active = true;
+    const snap = snapshotRef.current;
+    loadPagePublicationInfo(currentPageRef.current, snap.doc, snap.settings)
+      .then((info) => {
+        if (!active) return;
+        latestSnapshotRef.current = info.latestSnapshot?.content ?? null;
+        setIsPublished(
+          currentPageRef.current.status === 'published' && info.latestSnapshot !== null,
+        );
+        setHasUnpublishedChanges(info.hasUnpublishedChanges);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [page.id, page.status, page.published_snapshot_id]);
+
+  useEffect(() => {
+    if (!saveTemplateOpen && !saveBlockSectionId) return;
+    const userId = session?.user.id;
+    if (!userId) return;
+    let active = true;
+    loadLibrarySnapshot(page.organization_id, userId, locale)
+      .then((snap) => {
+        if (active) setLibraryCategories(snap.categories);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [saveTemplateOpen, saveBlockSectionId, page.organization_id, session?.user.id, locale]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -329,8 +446,61 @@ function PageEditorSession({
 
   const markDirty = useCallback(() => {
     setSaveStatus('dirty');
+    setDirtyTick((tick) => tick + 1);
     onDirtyChange(true);
   }, [onDirtyChange]);
+
+  const clearPendingAutosave = useCallback(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (dirtyTick === 0) return;
+    const snap = snapshotRef.current;
+    saveLocalRecoveryCopy(page.id, snap.doc, snap.settings, snap.name, snap.slug);
+
+    clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    let active = true;
+
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      const latest = snapshotRef.current;
+      savePageDraftAndVersion({
+        page: currentPageRef.current,
+        document: latest.doc,
+        settings: latest.settings,
+        meta: { name: latest.name, slug: latest.slug },
+        userId: actorUserId,
+        source: 'autosave',
+      })
+        .then(async (res) => {
+          currentPageRef.current = res.page;
+          if (!active || saveSeqRef.current !== seq) return;
+          setSaveStatus('saved');
+          setLastSaveKind('autosave');
+          setHasUnpublishedChanges(
+            res.page.status !== 'published' ||
+              !latestSnapshotRef.current ||
+              hasUnpublishedDraftChanges(latest.doc, latest.settings, latestSnapshotRef.current),
+          );
+          onDirtyChange(false);
+          await onSaveSuccess(res.page);
+        })
+        .catch(() => {
+          if (!active || saveSeqRef.current !== seq) return;
+          setSaveStatus('error');
+        });
+    }, AUTOSAVE_DEBOUNCE_MS);
+
+    return () => {
+      active = false;
+      clearPendingAutosave();
+    };
+  }, [dirtyTick, page.id, actorUserId, clearPendingAutosave, onDirtyChange, onSaveSuccess]);
 
   const pushHistory = useCallback((groupKey: string | null = null) => {
     const prevSnap = snapshotRef.current;
@@ -638,20 +808,150 @@ function PageEditorSession({
   };
 
   const handleSave = async () => {
+    clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
     setSaveStatus('saving');
     try {
-      const updated = await savePageDraft(page, doc, settings, {
-        name: pageName,
-        slug: pageSlug,
+      const res = await savePageDraftAndVersion({
+        page: currentPageRef.current,
+        document: doc,
+        settings,
+        meta: { name: pageName, slug: pageSlug },
+        userId: actorUserId,
+        source: 'manual',
       });
+      currentPageRef.current = res.page;
+      if (saveSeqRef.current !== seq) return;
       setSaveStatus('saved');
+      setLastSaveKind('manual');
+      setRecoveryDraft(null);
+      setHasUnpublishedChanges(
+        res.page.status !== 'published' ||
+          !latestSnapshotRef.current ||
+          hasUnpublishedDraftChanges(doc, settings, latestSnapshotRef.current),
+      );
       onDirtyChange(false);
-      await onSaveSuccess(updated);
+      await onSaveSuccess(res.page);
       pushToast(t.builder.b22.savedToast, 'success');
     } catch {
-      setSaveStatus('error');
+      if (saveSeqRef.current === seq) setSaveStatus('error');
       pushToast(t.builder.b22.saveErrorToast, 'danger');
     }
+  };
+
+  const handleOpenPublish = () => {
+    const warnings = validateBeforePublish(doc, settings, {
+      formIds: new Set(refs.forms.map((f) => f.id)),
+      appointmentTypeIds: new Set(refs.appointmentTypes.map((a) => a.id)),
+      popupIds: new Set(refs.popups.map((p) => p.id)),
+      siblingPageIds: new Set(siblingPages.map((p) => p.id)),
+    });
+    setPublishWarnings(warnings);
+    setPublishModalOpen(true);
+  };
+
+  const handleConfirmPublish = async () => {
+    clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    setPublishing(true);
+    try {
+      const res = await publishPageSnapshot({
+        page: currentPageRef.current,
+        funnel,
+        document: doc,
+        settings,
+        meta: { name: pageName, slug: pageSlug },
+        userId: actorUserId,
+      });
+      currentPageRef.current = res.page;
+      latestSnapshotRef.current = res.snapshot.content;
+      if (saveSeqRef.current === seq) {
+        setIsPublished(true);
+        setHasUnpublishedChanges(false);
+        setSaveStatus('saved');
+        setLastSaveKind('manual');
+        setRecoveryDraft(null);
+        onDirtyChange(false);
+      }
+      setPublishModalOpen(false);
+      await onSaveSuccess(res.page);
+      pushToast(t.builder.b4.publishedToast, 'success');
+    } catch {
+      pushToast(t.builder.b22.saveErrorToast, 'danger');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleRestoreVersion = async (version: PageVersion) => {
+    clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    setRestoringVersionId(version.id);
+    pushHistory(null);
+    try {
+      const res = await restorePageVersion({
+        page: currentPageRef.current,
+        version,
+        userId: actorUserId,
+      });
+      currentPageRef.current = res.page;
+      snapshotRef.current = {
+        doc: res.document,
+        settings: res.settings,
+        name: res.page.name,
+        slug: res.page.slug,
+      };
+      if (saveSeqRef.current === seq) {
+        setDoc(res.document);
+        setSettings(res.settings);
+        setPageName(res.page.name);
+        setPageSlug(res.page.slug);
+        setSaveStatus('saved');
+        setLastSaveKind('manual');
+        setRecoveryDraft(null);
+        setHasUnpublishedChanges(
+          res.page.status !== 'published' ||
+            !latestSnapshotRef.current ||
+            hasUnpublishedDraftChanges(res.document, res.settings, latestSnapshotRef.current),
+        );
+        onDirtyChange(false);
+      }
+      setHistoryOpen(false);
+      await onSaveSuccess(res.page);
+      pushToast(
+        formatMessage(t.builder.b4.versionRestoredToast, {
+          num: res.newVersion.version_number,
+        }),
+        'success',
+      );
+    } catch {
+      pushToast(t.builder.b22.saveErrorToast, 'danger');
+    } finally {
+      setRestoringVersionId(null);
+    }
+  };
+
+  const handleRestoreRecovery = () => {
+    if (!recoveryDraft) return;
+    pushHistory(null);
+    setDoc(recoveryDraft.doc);
+    setSettings(recoveryDraft.settings);
+    setPageName(recoveryDraft.name);
+    setPageSlug(recoveryDraft.slug);
+    snapshotRef.current = {
+      doc: recoveryDraft.doc,
+      settings: recoveryDraft.settings,
+      name: recoveryDraft.name,
+      slug: recoveryDraft.slug,
+    };
+    setRecoveryDraft(null);
+    markDirty();
+    pushToast(t.builder.b4.recovery.restoredToast, 'success');
+  };
+
+  const handleDiscardRecovery = () => {
+    clearLocalRecoveryCopy(page.id);
+    setRecoveryDraft(null);
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -695,6 +995,81 @@ function PageEditorSession({
   const handleDragCancel = () => {
     setActiveDrag(null);
     pushToast(t.builder.b23.toasts.canceled, 'neutral');
+  };
+
+  const handleInsertTemplate = (resource: LibraryResource) => {
+    const sourceDoc = extractPageDocumentFromResource(resource);
+    if (!sourceDoc) return;
+    pushHistory(null);
+    const cloned = clonePageDocumentForInsert(sourceDoc);
+    setDoc(cloned);
+    if (cloned.settings) setSettings(cloned.settings);
+    setSelectedId(cloned.sections[0]?.id ?? null);
+    setLibraryOpen(false);
+    markDirty();
+  };
+
+  const handleInsertBlock = (resource: LibraryResource) => {
+    const sourceSection = extractBlockSection(resource);
+    if (!sourceSection) return;
+    pushHistory(null);
+    const clonedSection = cloneSectionBlockForInsert(sourceSection);
+    setDoc((prev) => ({
+      ...prev,
+      sections: [...prev.sections, clonedSection],
+    }));
+    setSelectedId(clonedSection.id);
+    setLibraryOpen(false);
+    markDirty();
+    window.requestAnimationFrame(() => scrollToNode(clonedSection.id));
+  };
+
+  const handleSaveTemplateSubmit = async (values: {
+    name: string;
+    description: string;
+    categoryId: string | null;
+  }) => {
+    setSavingLibraryItem(true);
+    try {
+      await savePageAsPersonalTemplate({
+        organizationId: page.organization_id,
+        name: values.name,
+        description: values.description,
+        categoryId: values.categoryId,
+        locale,
+        document: doc,
+        settings,
+      });
+      setSaveTemplateOpen(false);
+      pushToast(t.builder.b3.saveModal.savedTemplateToast, 'success');
+    } finally {
+      setSavingLibraryItem(false);
+    }
+  };
+
+  const handleSaveBlockSubmit = async (values: {
+    name: string;
+    description: string;
+    categoryId: string | null;
+  }) => {
+    if (!saveBlockSectionId) return;
+    const section = doc.sections.find((s) => s.id === saveBlockSectionId);
+    if (!section) return;
+    setSavingLibraryItem(true);
+    try {
+      await saveSectionAsPersonalBlock({
+        organizationId: page.organization_id,
+        name: values.name,
+        description: values.description,
+        categoryId: values.categoryId,
+        locale,
+        section,
+      });
+      setSaveBlockSectionId(null);
+      pushToast(t.builder.b3.saveModal.savedBlockToast, 'success');
+    } finally {
+      setSavingLibraryItem(false);
+    }
   };
 
   const selectedLoc = useMemo(
@@ -748,7 +1123,7 @@ function PageEditorSession({
       <div className="rounded-[var(--radius-card)] bg-surface-elevated surface-ring px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-surface-inset px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary shrink-0">
-            {t.builder.b25.badge}
+            {t.builder.b4.badge}
           </span>
           {pageSelector}
 
@@ -761,13 +1136,34 @@ function PageEditorSession({
               saveStatus === 'saving' && 'text-text-secondary bg-surface-inset',
               saveStatus === 'error' && 'text-danger bg-[var(--danger-bg)]',
             )}
+            title={t.builder.b4.autosaveHint}
           >
             {saveStatus === 'saving' && <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />}
             {saveStatus === 'saved' && <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />}
             {(saveStatus === 'dirty' || saveStatus === 'error') && (
               <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
             )}
-            <span>{t.builder.b22.saveStates[saveStatus]}</span>
+            <span>
+              {saveStatus === 'saved' && lastSaveKind === 'autosave'
+                ? t.builder.b4.autosaveSaved
+                : t.builder.b22.saveStates[saveStatus]}
+            </span>
+          </span>
+
+          {/* Publication status badge */}
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--radius-pill)] shrink-0',
+              isPublished && hasUnpublishedChanges && 'warning-readable bg-[var(--warning-bg)]',
+              isPublished && !hasUnpublishedChanges && 'text-success bg-[var(--success-bg)]',
+              !isPublished && 'text-text-secondary bg-surface-inset',
+            )}
+          >
+            {isPublished && hasUnpublishedChanges
+              ? t.builder.b4.unpublishedChanges
+              : isPublished
+                ? t.builder.b4.publishedStatus
+                : t.builder.b4.draftStatus}
           </span>
         </div>
 
@@ -835,6 +1231,25 @@ function PageEditorSession({
           <Button
             variant="secondary"
             size="sm"
+            onClick={() => setLibraryOpen(true)}
+          >
+            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden sm:inline">{t.builder.b3.libraryButton}</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpenNewFunnel}
+            title={t.builder.b3.newFunnelButton}
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden xl:inline">{t.builder.b3.newFunnelButton}</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setPreviewMode((prev) => !prev)}
           >
             {previewMode ? (
@@ -868,19 +1283,55 @@ function PageEditorSession({
             <span className="hidden xl:inline">JSON</span>
           </Button>
 
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setHistoryOpen(true)}
+            title={t.builder.b4.historyButton}
+          >
+            <History className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden xl:inline">{t.builder.b4.historyButton}</span>
+          </Button>
+
+          {funnel && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShareOpen(true)}
+              title={t.builder.b4.shareButton}
+            >
+              <Share2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span className="hidden xl:inline">{t.builder.b4.shareButton}</span>
+            </Button>
+          )}
+
+          <Link
+            href={draftPreviewHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] border border-border-subtle bg-transparent text-[12px] font-medium text-text-secondary hover:text-text-primary hover:bg-state-hover transition-colors"
+            title={t.builder.b4.openDraftPreview}
+          >
+            <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden 2xl:inline">{t.builder.b4.openDraftPreview}</span>
+          </Link>
+
           <Link
             href={publicHref}
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[var(--radius-control)] border border-border-default bg-transparent text-[13px] font-medium text-text-primary hover:bg-state-hover transition-colors"
-            title={t.builder.b22.openPublicRoute}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] border border-border-default bg-transparent text-[12px] font-medium text-text-primary hover:bg-state-hover transition-colors"
+            title={t.builder.b4.openPublishedPage}
           >
             <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span className="hidden lg:inline">{t.builder.b22.openPublicRoute}</span>
+            <span className="hidden lg:inline">{t.builder.b4.openPublishedPage}</span>
           </Link>
 
           <Button
+            variant="secondary"
             size="sm"
             loading={saveStatus === 'saving'}
-            disabled={saveStatus === 'saving'}
+            disabled={saveStatus === 'saving' || publishing}
             onClick={() => void handleSave()}
           >
             <Save className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -888,8 +1339,53 @@ function PageEditorSession({
               {saveStatus === 'saving' ? t.builder.b22.savingButton : t.builder.b22.saveButton}
             </span>
           </Button>
+
+          <Button
+            size="sm"
+            loading={publishing}
+            disabled={publishing || saveStatus === 'saving'}
+            onClick={handleOpenPublish}
+          >
+            <Rocket className="h-3.5 w-3.5" strokeWidth={1.6} />
+            <span>
+              {publishing ? t.builder.b4.publishingButton : t.builder.b4.publishButton}
+            </span>
+          </Button>
         </div>
       </div>
+
+      {/* Local crash-recovery banner */}
+      {recoveryDraft && (
+        <div
+          role="status"
+          className="rounded-[var(--radius-card)] border border-border-default bg-[var(--warning-bg)] warning-readable px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <RotateCcw className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={1.75} />
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-[13px] font-semibold">
+                {t.builder.b4.recovery.bannerTitle}
+              </span>
+              <span className="text-[12px] opacity-90">
+                {formatMessage(t.builder.b4.recovery.bannerBody, {
+                  date: new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-ES', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  }).format(new Date(recoveryDraft.savedAt)),
+                })}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button type="button" variant="secondary" size="sm" onClick={handleDiscardRecovery}>
+              {t.builder.b4.recovery.discardAction}
+            </Button>
+            <Button type="button" size="sm" onClick={handleRestoreRecovery}>
+              {t.builder.b4.recovery.restoreAction}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Main Builder Area */}
       {previewMode ? (
@@ -909,8 +1405,22 @@ function PageEditorSession({
               funnelId={page.funnel_id}
               refs={refs}
               labels={t.builder.b21.rendererLabels}
+              onPopupOpen={(_elId, popupId) => setPreviewPopupId(popupId)}
             />
           </div>
+          <PopupRuntimeModal
+            open={previewPopupId !== null}
+            locale={locale}
+            resource={
+              previewPopupId
+                ? refs.popups.find((p) => p.id === previewPopupId) ?? null
+                : null
+            }
+            refs={refs}
+            funnelId={page.funnel_id}
+            device={device}
+            onClose={() => setPreviewPopupId(null)}
+          />
         </div>
       ) : (
         <DndContext
@@ -1211,6 +1721,7 @@ function PageEditorSession({
                 onMove={handleMove}
                 onDuplicate={handleDuplicate}
                 onRequestDelete={handleRequestDelete}
+                onSaveSectionAsBlock={(sectionId) => setSaveBlockSectionId(sectionId)}
               />
             </div>
           </div>
@@ -1259,7 +1770,7 @@ function PageEditorSession({
           {t.builder.b22.draftOnlyNote}
         </span>
         <span className="flex-1 rounded-[var(--radius-control)] bg-surface-panel px-3 py-2">
-          {t.builder.b25.nextSubblockNote}
+          {t.builder.b4.nextBlockNote}
         </span>
       </div>
 
@@ -1280,6 +1791,82 @@ function PageEditorSession({
         }}
         onCancel={() => setPendingDeleteId(null)}
       />
+
+      {/* Library Modal (Templates / Blocks / Pop-ups / Favorites) */}
+      {libraryOpen && session?.user.id && (
+        <LibraryBrowser
+          mode="modal"
+          organizationId={page.organization_id}
+          userId={session.user.id}
+          locale={locale}
+          refs={refs}
+          onInsertTemplate={handleInsertTemplate}
+          onInsertBlock={handleInsertBlock}
+          onSaveCurrentPage={() => {
+            setLibraryOpen(false);
+            setSaveTemplateOpen(true);
+          }}
+          onOpenNewFunnel={() => {
+            setLibraryOpen(false);
+            onOpenNewFunnel();
+          }}
+          onLibraryChanged={refreshReferences}
+          onClose={() => setLibraryOpen(false)}
+        />
+      )}
+
+      {/* Save Page as Personal Template */}
+      <SaveLibraryResourceModal
+        open={saveTemplateOpen}
+        mode="template"
+        initialName={pageName}
+        categories={libraryCategories.filter((c) => c.resource_type === 'template')}
+        saving={savingLibraryItem}
+        onSave={handleSaveTemplateSubmit}
+        onCancel={() => setSaveTemplateOpen(false)}
+      />
+
+      {/* Save Section as Personal Block */}
+      <SaveLibraryResourceModal
+        open={saveBlockSectionId !== null}
+        mode="block"
+        initialName={t.builder.b22.nodeNames.section}
+        categories={libraryCategories.filter((c) => c.resource_type === 'block')}
+        saving={savingLibraryItem}
+        onSave={handleSaveBlockSubmit}
+        onCancel={() => setSaveBlockSectionId(null)}
+      />
+
+      {/* Publish confirmation modal (non-blocking pre-publish checks) */}
+      <PublishConfirmModal
+        open={publishModalOpen}
+        warnings={publishWarnings}
+        publishing={publishing}
+        onConfirm={handleConfirmPublish}
+        onCancel={() => setPublishModalOpen(false)}
+      />
+
+      {/* Version history modal (separate from session undo/redo) */}
+      <VersionHistoryModal
+        open={historyOpen}
+        organizationId={page.organization_id}
+        pageId={page.id}
+        locale={locale}
+        restoringId={restoringVersionId}
+        onRestore={handleRestoreVersion}
+        onClose={() => setHistoryOpen(false)}
+      />
+
+      {/* Share funnel modal (Anexo A §7 copy matrix) */}
+      {funnel && (
+        <ShareFunnelModal
+          open={shareOpen}
+          organizationId={page.organization_id}
+          funnelId={funnel.id}
+          funnelName={funnel.name}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -1288,11 +1875,14 @@ export function BuilderWorkspace({
   funnels,
   funnelPages,
   onDataChanged,
+  onGoToPlans,
+  initialSelectedPageId,
 }: BuilderWorkspaceProps) {
-  const { t } = useApp();
+  const { session, locale, t } = useApp();
   const [mode, setMode] = useState<'editor' | 'inspector'>('editor');
   const [isDirty, setIsDirty] = useState(false);
   const [pendingSwitchPageId, setPendingSwitchPageId] = useState<string | null>(null);
+  const [newFunnelOpen, setNewFunnelOpen] = useState(false);
 
   const funnelById = useMemo(() => {
     const map = new Map<string, Funnel>();
@@ -1312,7 +1902,7 @@ export function BuilderWorkspace({
   );
 
   const [selectedPageId, setSelectedPageId] = useState<string>(
-    () => sortedPages[0]?.id ?? '',
+    () => initialSelectedPageId || sortedPages[0]?.id || '',
   );
 
   const activePage =
@@ -1397,7 +1987,24 @@ export function BuilderWorkspace({
         onDirtyChange={setIsDirty}
         pageSelector={pageSelector}
         onOpenInspectorMode={() => setMode('inspector')}
+        onOpenNewFunnel={() => setNewFunnelOpen(true)}
       />
+
+      {session?.organization.id && session?.user.id && (
+        <CreateFunnelModal
+          open={newFunnelOpen}
+          organizationId={session.organization.id}
+          userId={session.user.id}
+          locale={locale}
+          onCreated={async (_funnel, pages) => {
+            await onDataChanged();
+            setIsDirty(false);
+            if (pages[0]) setSelectedPageId(pages[0].id);
+          }}
+          onGoToPlans={onGoToPlans}
+          onClose={() => setNewFunnelOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={pendingSwitchPageId !== null}

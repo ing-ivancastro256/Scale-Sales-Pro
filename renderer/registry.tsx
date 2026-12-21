@@ -52,9 +52,26 @@ import {
 } from '@/domain/builder/catalog';
 import { getOrInitEvergreenCountdownStart } from '@/services/countdown';
 
+import type {
+  Appointment,
+  AppointmentType,
+  AvailabilityRule,
+  BlockedDate,
+  Form,
+} from '@/types/database';
+import { FormRuntime } from '@/components/forms/form-runtime';
+import { BookingWidget } from '@/components/calendar/booking-widget';
+
 export interface RendererRefs {
   forms: Array<{ id: string; name: string; form_type: string }>;
+  fullForms?: Form[];
   appointmentTypes: Array<{ id: string; name: string; duration_minutes: number }>;
+  calendarData?: {
+    appointmentTypes: AppointmentType[];
+    rules: AvailabilityRule[];
+    blockedDates: BlockedDate[];
+    appointments: Appointment[];
+  };
   popups: Array<{ id: string; name: string }>;
 }
 
@@ -63,6 +80,8 @@ export interface RendererContext {
   device: DeviceMode;
   locale: 'es' | 'en';
   funnelId?: string;
+  pageId?: string | null;
+  formMode?: 'preview' | 'live';
   refs?: RendererRefs;
   isEditorMode?: boolean;
   labels: {
@@ -73,6 +92,7 @@ export interface RendererContext {
   onButtonClick?: (elementId: string, action: ButtonAction | undefined) => void;
   onPopupOpen?: (elementId: string, popupId: string) => void;
   onCountdownExpire?: (elementId: string, action: string, target: string) => void;
+  onRequestNextPage?: () => void;
 }
 
 export type ElementRendererComponent = React.FC<{
@@ -922,6 +942,30 @@ const FormWidgetRenderer: ElementRendererComponent = ({ node, props, ctx }) => {
   const isInline = node.type === 'form_inline';
   const isTwoStep = node.type === 'form_two_step';
   const isSspWidget = node.type === 'form_ssp';
+  const fullForm =
+    !ctx.isEditorMode && formId
+      ? ctx.refs?.fullForms?.find((f) => f.id === formId)
+      : undefined;
+
+  if (fullForm) {
+    return (
+      <FormRuntime
+        form={fullForm}
+        mode={ctx.formMode ?? 'live'}
+        funnelId={ctx.funnelId}
+        pageId={ctx.pageId}
+        submitLabelOverride={
+          typeof props.submit_label === 'string' && props.submit_label.trim()
+            ? props.submit_label
+            : undefined
+        }
+        buttonColor={buttonColor}
+        borderRadius={radius}
+        showTitle={props.show_title !== false}
+        onRequestNextPage={ctx.onRequestNextPage}
+      />
+    );
+  }
 
   const heading = isSspWidget
     ? matched?.name ??
@@ -1041,8 +1085,8 @@ const FormWidgetRenderer: ElementRendererComponent = ({ node, props, ctx }) => {
       {matched && (
         <span style={{ fontSize: '11px', color: '#868686' }}>
           {ctx.locale === 'es'
-            ? `Conectado a: ${matched.name} (envío activo en B7)`
-            : `Connected to: ${matched.name} (live submission in B7)`}
+            ? `Conectado a: ${matched.name} (envío activo en vista pública)`
+            : `Connected to: ${matched.name} (live submission on public page)`}
         </span>
       )}
     </div>
@@ -1053,9 +1097,27 @@ const FormWidgetRenderer: ElementRendererComponent = ({ node, props, ctx }) => {
 const CalendarSspRenderer: ElementRendererComponent = ({ props, ctx }) => {
   const apptId = typeof props.appointment_type_id === 'string' ? props.appointment_type_id : '';
   const matched = ctx.refs?.appointmentTypes.find((a) => a.id === apptId);
+  const fullType = ctx.refs?.calendarData?.appointmentTypes.find((a) => a.id === apptId);
   const radius =
     typeof props.radius === 'number' ? props.radius : ctx.settings.borders.radius;
   const mockSlots = ['09:00', '10:30', '14:00', '16:30'];
+
+  if (!ctx.isEditorMode && fullType && ctx.refs?.calendarData) {
+    return (
+      <BookingWidget
+        appointmentType={fullType}
+        rules={ctx.refs.calendarData.rules}
+        blockedDates={ctx.refs.calendarData.blockedDates}
+        appointments={ctx.refs.calendarData.appointments}
+        mode={ctx.formMode ?? 'live'}
+        funnelId={ctx.funnelId}
+        pageId={ctx.pageId}
+        showTitle={props.show_title !== false}
+        accentColor={ctx.settings.colors.primary}
+        borderRadius={radius}
+      />
+    );
+  }
 
   return (
     <div
@@ -1119,8 +1181,8 @@ const CalendarSspRenderer: ElementRendererComponent = ({ props, ctx }) => {
           </div>
           <span style={{ fontSize: '11px', color: '#868686' }}>
             {ctx.locale === 'es'
-              ? 'Vista previa del calendario (reservas reales con disponibilidad en B8).'
-              : 'Calendar preview (real availability & booking enabled in B8).'}
+              ? 'Vista previa del calendario (reservas reales activas en vista pública).'
+              : 'Calendar preview (real availability & booking active on public page).'}
           </span>
         </>
       )}

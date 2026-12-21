@@ -1,15 +1,24 @@
 'use client';
 
 import type {
+  CustomDomain,
   DatabaseSchema,
+  EmailTemplate,
+  FunnelShare,
+  LibraryCategory,
+  LibraryFavorite,
+  LibraryResource,
+  LibraryResourceType,
   Organization,
   OrganizationMember,
+  PageVersion,
   Plan,
   PlanCode,
   PlanEntitlement,
   PlanOffer,
   PlanPrice,
   Profile,
+  PublishedSnapshot,
   SupportedLocale,
   TableName,
   TenantEntity,
@@ -26,10 +35,19 @@ import {
   dbRestoreAllTables,
 } from '@/lib/db/indexeddb';
 import { ALL_TABLE_NAMES, GLOBAL_SEED_TABLES } from '@/lib/db/schema';
+import { generateId, nowUtc } from '@/domain/ids';
 import type {
+  CustomDomainsRepository,
+  EmailTemplatesRepository,
+  FunnelSharesRepository,
+  LibraryCategoriesRepository,
+  LibraryFavoritesRepository,
+  LibraryResourcesRepository,
   OrganizationsRepository,
+  PageVersionsRepository,
   PlansRepository,
   ProfilesRepository,
+  PublishedSnapshotsRepository,
   RepositoryBundle,
   SystemRepository,
   TenantRepository,
@@ -154,11 +172,223 @@ const localSystemRepository: SystemRepository = {
   },
 };
 
+const localLibraryResourcesRepository: LibraryResourcesRepository = {
+  async listAvailable(
+    organizationId: string,
+    resourceType?: LibraryResourceType,
+  ): Promise<LibraryResource[]> {
+    const all = await dbGetAll('library_resources');
+    return all.filter((item) => {
+      const visible = item.is_system || item.organization_id === organizationId;
+      if (!visible) return false;
+      if (resourceType && item.resource_type !== resourceType) return false;
+      return true;
+    });
+  },
+  getById(id: string): Promise<LibraryResource | undefined> {
+    return dbGetByKey('library_resources', id);
+  },
+  upsert(resource: LibraryResource): Promise<LibraryResource> {
+    return dbPut('library_resources', resource);
+  },
+  async deletePersonal(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('library_resources', id);
+    if (!existing || existing.is_system || existing.organization_id !== organizationId) {
+      return;
+    }
+    // Clean up orphaned favorites referencing this deleted personal resource
+    const favorites = await dbGetByOrg('library_favorites', organizationId);
+    for (const fav of favorites) {
+      if (fav.resource_id === id) {
+        await dbDelete('library_favorites', fav.id);
+      }
+    }
+    await dbDelete('library_resources', id);
+  },
+};
+
+const localLibraryCategoriesRepository: LibraryCategoriesRepository = {
+  async listAvailable(
+    organizationId: string,
+    resourceType?: LibraryResourceType,
+  ): Promise<LibraryCategory[]> {
+    const all = await dbGetAll('library_categories');
+    return all
+      .filter((cat) => {
+        const visible = cat.organization_id === null || cat.organization_id === organizationId;
+        if (!visible) return false;
+        if (resourceType && cat.resource_type !== resourceType) return false;
+        return true;
+      })
+      .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  },
+  upsert(category: LibraryCategory): Promise<LibraryCategory> {
+    return dbPut('library_categories', category);
+  },
+  async deletePersonal(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('library_categories', id);
+    if (!existing || existing.organization_id !== organizationId) {
+      return;
+    }
+    await dbDelete('library_categories', id);
+  },
+};
+
+const localLibraryFavoritesRepository: LibraryFavoritesRepository = {
+  async listByUser(organizationId: string, userId: string): Promise<LibraryFavorite[]> {
+    const rows = await dbGetByOrg('library_favorites', organizationId);
+    return rows.filter((f) => f.user_id === userId);
+  },
+  async toggle(
+    organizationId: string,
+    userId: string,
+    resourceId: string,
+  ): Promise<boolean> {
+    const rows = await dbGetByOrg('library_favorites', organizationId);
+    const existing = rows.find((f) => f.user_id === userId && f.resource_id === resourceId);
+    if (existing) {
+      await dbDelete('library_favorites', existing.id);
+      return false;
+    }
+    const ts = nowUtc();
+    const next: LibraryFavorite = {
+      id: generateId(),
+      organization_id: organizationId,
+      user_id: userId,
+      resource_id: resourceId,
+      created_at: ts,
+      updated_at: ts,
+    };
+    await dbPut('library_favorites', next);
+    return true;
+  },
+};
+
+const localPageVersionsRepository: PageVersionsRepository = {
+  async listByPage(organizationId: string, pageId: string): Promise<PageVersion[]> {
+    const rows = await dbGetByOrg('page_versions', organizationId);
+    return rows
+      .filter((v) => v.page_id === pageId)
+      .sort((a, b) => b.version_number - a.version_number || b.created_at.localeCompare(a.created_at));
+  },
+  async getById(organizationId: string, id: string): Promise<PageVersion | undefined> {
+    const row = await dbGetByKey('page_versions', id);
+    if (!row || row.organization_id !== organizationId) return undefined;
+    return row;
+  },
+  upsert(version: PageVersion): Promise<PageVersion> {
+    return dbPut('page_versions', version);
+  },
+  async delete(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('page_versions', id);
+    if (!existing || existing.organization_id !== organizationId) return;
+    await dbDelete('page_versions', id);
+  },
+};
+
+const localPublishedSnapshotsRepository: PublishedSnapshotsRepository = {
+  async listByPage(organizationId: string, pageId: string): Promise<PublishedSnapshot[]> {
+    const rows = await dbGetByOrg('published_snapshots', organizationId);
+    return rows
+      .filter((s) => s.page_id === pageId)
+      .sort((a, b) => b.published_at.localeCompare(a.published_at));
+  },
+  async getById(organizationId: string, id: string): Promise<PublishedSnapshot | undefined> {
+    const row = await dbGetByKey('published_snapshots', id);
+    if (!row || row.organization_id !== organizationId) return undefined;
+    return row;
+  },
+  upsert(snapshot: PublishedSnapshot): Promise<PublishedSnapshot> {
+    return dbPut('published_snapshots', snapshot);
+  },
+  async delete(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('published_snapshots', id);
+    if (!existing || existing.organization_id !== organizationId) return;
+    await dbDelete('published_snapshots', id);
+  },
+};
+
+const localFunnelSharesRepository: FunnelSharesRepository = {
+  async listByFunnel(organizationId: string, funnelId: string): Promise<FunnelShare[]> {
+    const rows = await dbGetByOrg('funnel_shares', organizationId);
+    return rows
+      .filter((s) => s.funnel_id === funnelId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+  async getByToken(token: string): Promise<FunnelShare | undefined> {
+    const trimmed = token.trim();
+    if (!trimmed) return undefined;
+    const all = await dbGetAll('funnel_shares');
+    return all.find((s) => s.token === trimmed);
+  },
+  upsert(share: FunnelShare): Promise<FunnelShare> {
+    return dbPut('funnel_shares', share);
+  },
+  async delete(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('funnel_shares', id);
+    if (!existing || existing.organization_id !== organizationId) return;
+    await dbDelete('funnel_shares', id);
+  },
+};
+
+const localCustomDomainsRepository: CustomDomainsRepository = {
+  async listByOrganization(organizationId: string): Promise<CustomDomain[]> {
+    const rows = await dbGetByOrg('custom_domains', organizationId);
+    return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+  async getById(organizationId: string, id: string): Promise<CustomDomain | undefined> {
+    const row = await dbGetByKey('custom_domains', id);
+    if (!row || row.organization_id !== organizationId) return undefined;
+    return row;
+  },
+  async getByDomain(domain: string): Promise<CustomDomain | undefined> {
+    const normalized = domain.trim().toLowerCase();
+    if (!normalized) return undefined;
+    const all = await dbGetAll('custom_domains');
+    return all.find((d) => d.domain.trim().toLowerCase() === normalized);
+  },
+  upsert(record: CustomDomain): Promise<CustomDomain> {
+    return dbPut('custom_domains', record);
+  },
+  async delete(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('custom_domains', id);
+    if (!existing || existing.organization_id !== organizationId) return;
+    await dbDelete('custom_domains', id);
+  },
+  async countByOrganization(organizationId: string): Promise<number> {
+    const rows = await dbGetByOrg('custom_domains', organizationId);
+    return rows.length;
+  },
+};
+
+const localEmailTemplatesRepository: EmailTemplatesRepository = {
+  async listAvailable(organizationId: string): Promise<EmailTemplate[]> {
+    const all = await dbGetAll('email_templates');
+    return all.filter(
+      (tpl) => tpl.is_system || tpl.organization_id === null || tpl.organization_id === organizationId,
+    );
+  },
+  upsert(template: EmailTemplate): Promise<EmailTemplate> {
+    return dbPut('email_templates', template);
+  },
+  async deletePersonal(organizationId: string, id: string): Promise<void> {
+    const existing = await dbGetByKey('email_templates', id);
+    if (!existing || existing.is_system || existing.organization_id !== organizationId) return;
+    await dbDelete('email_templates', id);
+  },
+};
+
 export const localRepositories: RepositoryBundle = {
   profiles: localProfilesRepository,
   organizations: localOrganizationsRepository,
   plans: localPlansRepository,
   system: localSystemRepository,
+  libraryResources: localLibraryResourcesRepository,
+  libraryCategories: localLibraryCategoriesRepository,
+  libraryFavorites: localLibraryFavoritesRepository,
+  pageVersions: localPageVersionsRepository,
+  publishedSnapshots: localPublishedSnapshotsRepository,
+  funnelShares: localFunnelSharesRepository,
   funnels: createLocalTenantRepository('funnels'),
   funnelPages: createLocalTenantRepository('funnel_pages'),
   forms: createLocalTenantRepository('forms'),
@@ -180,6 +410,20 @@ export const localRepositories: RepositoryBundle = {
   sessions: createLocalTenantRepository('sessions'),
   attribution: createLocalTenantRepository('attribution'),
   appointmentTypes: createLocalTenantRepository('appointment_types'),
+  availabilityRules: createLocalTenantRepository('availability_rules'),
+  blockedDates: createLocalTenantRepository('blocked_dates'),
   cardLinks: createLocalTenantRepository('card_links'),
   formSubmissions: createLocalTenantRepository('form_submissions'),
+  consentRecords: createLocalTenantRepository('consent_records'),
+  contactNotes: createLocalTenantRepository('contact_notes'),
+  tags: createLocalTenantRepository('tags'),
+  contactTags: createLocalTenantRepository('contact_tags'),
+  customFieldDefinitions: createLocalTenantRepository('custom_field_definitions'),
+  savedViews: createLocalTenantRepository('saved_views'),
+  customDomains: localCustomDomainsRepository,
+  integrations: createLocalTenantRepository('integrations'),
+  emailTemplates: localEmailTemplatesRepository,
+  emailLog: createLocalTenantRepository('email_log'),
+  apiKeys: createLocalTenantRepository('api_keys'),
+  outboundWebhooks: createLocalTenantRepository('outbound_webhooks'),
 };

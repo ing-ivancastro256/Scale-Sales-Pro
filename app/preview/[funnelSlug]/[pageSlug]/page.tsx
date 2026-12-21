@@ -5,9 +5,19 @@ interface PreviewRouteProps {
     funnelSlug: string;
     pageSlug: string;
   }>;
+  searchParams: Promise<{
+    mode?: string;
+  }>;
 }
 
-export default async function PreviewPage({ params }: PreviewRouteProps) {
+export default async function PreviewPage({ params, searchParams }: PreviewRouteProps) {
   const { funnelSlug, pageSlug } = await params;
-  return <PublicPageView funnelSlug={funnelSlug} pageSlug={pageSlug} />;
+  const { mode } = await searchParams;
+  return (
+    <PublicPageView
+      funnelSlug={funnelSlug}
+      pageSlug={pageSlug}
+      allowDraftPreview={mode === 'draft'}
+    />
+  );
 }

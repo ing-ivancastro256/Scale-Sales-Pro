@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BarChart3,
   Bell,
   BookOpen,
@@ -26,7 +27,15 @@ import { Button } from '@/components/ui/button';
 import { LocaleSwitcher, ThemeSwitcher } from '@/components/ui/theme-locale-controls';
 import { B0SettingsPanel, type SettingsTab } from '@/components/b0/b0-settings-panel';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
-import { BuilderWorkspace } from '@/components/builder/builder-workspace';
+import { FunnelsView } from '@/components/funnels/funnels-view';
+import { VirtualCardEditor } from '@/components/virtual-card/virtual-card-editor';
+import { FormsView } from '@/components/forms/forms-view';
+import { CalendarView } from '@/components/calendar/calendar-view';
+import { TrackingView } from '@/components/tracking/tracking-view';
+import { CrmView } from '@/components/crm/crm-view';
+import { AnalyticsView } from '@/components/analytics/analytics-view';
+import { IntegrationsView } from '@/components/integrations/integrations-view';
+import { StandaloneLibraryView } from '@/components/builder/standalone-library-view';
 import { ModulePreview, type PreviewModuleKey } from './module-preview';
 import {
   computeDashboardMetrics,
@@ -44,6 +53,7 @@ export type ShellRoute =
   | 'library'
   | 'forms'
   | 'calendar'
+  | 'tracking'
   | 'crm'
   | 'analytics'
   | 'integrations'
@@ -56,6 +66,8 @@ export function AppShell() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
   const [period, setPeriod] = useState<DashboardPeriod>('30d');
   const [dataset, setDataset] = useState<DashboardDataset | null>(null);
+  const [customDomainsCount, setCustomDomainsCount] = useState(0);
+  const [initialBuilderPageId, setInitialBuilderPageId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -141,8 +153,13 @@ export function AppShell() {
     const orgId = session?.organization.id;
     if (!orgId) return;
     let active = true;
-    void fetchDataset(orgId).then((loaded) => {
-      if (active) setDataset(loaded);
+    void Promise.all([
+      fetchDataset(orgId),
+      localRepositories.customDomains.countByOrganization(orgId),
+    ]).then(([loaded, domainsCount]) => {
+      if (!active) return;
+      setDataset(loaded);
+      setCustomDomainsCount(domainsCount);
     });
     return () => {
       active = false;
@@ -151,8 +168,12 @@ export function AppShell() {
 
   const reloadDataset = useCallback(async () => {
     if (!session) return;
-    const loaded = await fetchDataset(session.organization.id);
+    const [loaded, domainsCount] = await Promise.all([
+      fetchDataset(session.organization.id),
+      localRepositories.customDomains.countByOrganization(session.organization.id),
+    ]);
     setDataset(loaded);
+    setCustomDomainsCount(domainsCount);
   }, [fetchDataset, session]);
 
   useEffect(() => {
@@ -206,9 +227,9 @@ export function AppShell() {
       sales: dataset.sales.length,
       tracking_events: dataset.trackingEvents.length,
       members: dataset.activeMembersCount,
-      custom_domains: 0,
+      custom_domains: customDomainsCount,
     };
-  }, [dataset]);
+  }, [dataset, customDomainsCount]);
 
   const navigate = (nextRoute: string, tab?: string) => {
     setRoute(nextRoute as ShellRoute);
@@ -229,6 +250,7 @@ export function AppShell() {
       { id: 'library', label: t.shell.nav.library, icon: BookOpen },
       { id: 'forms', label: t.shell.nav.forms, icon: FileText },
       { id: 'calendar', label: t.shell.nav.calendar, icon: Calendar },
+      { id: 'tracking', label: t.shell.nav.tracking, icon: Activity },
       { id: 'crm', label: t.shell.nav.crm, icon: Users },
       { id: 'analytics', label: t.shell.nav.analytics, icon: BarChart3 },
       { id: 'integrations', label: t.shell.nav.integrations, icon: Plug },
@@ -247,6 +269,7 @@ export function AppShell() {
       .slice(0, 4);
     const matchedContacts = dataset.contacts
       .filter((c) => {
+        if (c.is_locked_by_plan) return false;
         const full = `${c.first_name} ${c.last_name}`.toLowerCase();
         return full.includes(q) || (c.email?.toLowerCase().includes(q) ?? false);
       })
@@ -707,20 +730,104 @@ export function AppShell() {
           )}
 
           {route === 'funnels' && (
-            <BuilderWorkspace
+            <FunnelsView
+              key={initialBuilderPageId ?? 'default'}
               funnels={dataset?.funnels ?? []}
               funnelPages={dataset?.funnelPages ?? []}
+              trackingEvents={dataset?.trackingEvents ?? []}
+              initialPageId={initialBuilderPageId}
+              onDataChanged={reloadDataset}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route === 'library' && (
+            <StandaloneLibraryView
+              onFunnelCreated={async (_funnel, pages) => {
+                await reloadDataset();
+                setInitialBuilderPageId(pages[0]?.id ?? null);
+                navigate('funnels');
+              }}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route === 'virtual_card' && (
+            <VirtualCardEditor
+              funnels={dataset?.funnels ?? []}
+              funnelPages={dataset?.funnelPages ?? []}
+              trackingEvents={dataset?.trackingEvents ?? []}
+              onDataChanged={reloadDataset}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route === 'forms' && (
+            <FormsView
+              forms={dataset?.forms ?? []}
+              formSubmissions={dataset?.formSubmissions ?? []}
+              contacts={dataset?.contacts ?? []}
+              onDataChanged={reloadDataset}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route === 'calendar' && (
+            <CalendarView
+              appointmentTypes={dataset?.appointmentTypes ?? []}
+              appointments={dataset?.appointments ?? []}
+              contacts={dataset?.contacts ?? []}
+              forms={dataset?.forms ?? []}
               onDataChanged={reloadDataset}
             />
           )}
 
-          {route !== 'dashboard' && route !== 'settings' && route !== 'funnels' && (
-            <ModulePreview
-              moduleKey={route}
-              stats={previewStats(route)}
-              onBackDashboard={() => navigate('dashboard')}
+          {route === 'tracking' && (
+            <TrackingView
+              funnels={dataset?.funnels ?? []}
+              funnelPages={dataset?.funnelPages ?? []}
+              virtualCards={dataset?.virtualCards ?? []}
+              appointmentTypes={dataset?.appointmentTypes ?? []}
+              contacts={dataset?.contacts ?? []}
+              onDataChanged={reloadDataset}
             />
           )}
+
+          {route === 'crm' && (
+            <CrmView
+              onDataChanged={reloadDataset}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route === 'analytics' && (
+            <AnalyticsView onGoToPlans={() => navigate('settings', 'plan')} />
+          )}
+
+          {route === 'integrations' && (
+            <IntegrationsView
+              onDataChanged={reloadDataset}
+              onGoToPlans={() => navigate('settings', 'plan')}
+            />
+          )}
+
+          {route !== 'dashboard' &&
+            route !== 'settings' &&
+            route !== 'funnels' &&
+            route !== 'library' &&
+            route !== 'virtual_card' &&
+            route !== 'forms' &&
+            route !== 'calendar' &&
+            route !== 'tracking' &&
+            route !== 'crm' &&
+            route !== 'analytics' &&
+            route !== 'integrations' && (
+              <ModulePreview
+                moduleKey={route}
+                stats={previewStats(route)}
+                onBackDashboard={() => navigate('dashboard')}
+              />
+            )}
         </main>
       </div>
 
