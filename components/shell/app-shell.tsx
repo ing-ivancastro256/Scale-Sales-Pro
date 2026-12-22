@@ -18,6 +18,7 @@ import {
   Plug,
   Search,
   Settings,
+  Shield,
   Users,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ import { TrackingView } from '@/components/tracking/tracking-view';
 import { CrmView } from '@/components/crm/crm-view';
 import { AnalyticsView } from '@/components/analytics/analytics-view';
 import { IntegrationsView } from '@/components/integrations/integrations-view';
+import { SuperAdminView } from '@/components/super-admin/super-admin-view';
 import { StandaloneLibraryView } from '@/components/builder/standalone-library-view';
 import { ModulePreview, type PreviewModuleKey } from './module-preview';
 import {
@@ -57,7 +59,8 @@ export type ShellRoute =
   | 'crm'
   | 'analytics'
   | 'integrations'
-  | 'settings';
+  | 'settings'
+  | 'super_admin';
 
 export function AppShell() {
   const { session, t, locale, activePlan, activeEntitlements, signOut } = useApp();
@@ -333,6 +336,22 @@ export function AppShell() {
           >
             <HelpCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="truncate">{t.shell.nav.help}</span>
+          </button>
+
+          <div className="my-1.5 border-t border-border-subtle" />
+
+          <button
+            type="button"
+            onClick={() => navigate('super_admin')}
+            className={cn(
+              'flex items-center gap-2.5 h-9 px-3 rounded-[var(--radius-control)] text-[14px] font-medium transition-colors duration-150 cursor-pointer text-left',
+              route === 'super_admin'
+                ? 'bg-state-active text-text-primary font-semibold'
+                : 'text-text-secondary hover:bg-state-hover hover:text-text-primary',
+            )}
+          >
+            <Shield className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">{t.shell.nav.superAdmin}</span>
           </button>
         </nav>
       </div>
@@ -811,6 +830,10 @@ export function AppShell() {
             />
           )}
 
+          {route === 'super_admin' && (
+            <SuperAdminView onDataChanged={reloadDataset} />
+          )}
+
           {route !== 'dashboard' &&
             route !== 'settings' &&
             route !== 'funnels' &&
@@ -821,7 +844,8 @@ export function AppShell() {
             route !== 'tracking' &&
             route !== 'crm' &&
             route !== 'analytics' &&
-            route !== 'integrations' && (
+            route !== 'integrations' &&
+            route !== 'super_admin' && (
               <ModulePreview
                 moduleKey={route}
                 stats={previewStats(route)}

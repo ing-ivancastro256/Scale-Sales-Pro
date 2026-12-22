@@ -1,4 +1,5 @@
 import type {
+  AuditLog,
   CustomDomain,
   DatabaseSchema,
   EmailTemplate,
@@ -10,16 +11,20 @@ import type {
   Organization,
   OrganizationMember,
   PageVersion,
+  Payment,
   Plan,
   PlanCode,
   PlanEntitlement,
   PlanOffer,
   PlanPrice,
+  PlatformAdmin,
   Profile,
   PublishedSnapshot,
+  Subscription,
   SupportedLocale,
   TableName,
   TenantEntity,
+  WebhookEvent,
 } from '@/types/database';
 
 export interface ProfilesRepository {
@@ -112,6 +117,27 @@ export interface EmailTemplatesRepository {
   deletePersonal(organizationId: string, id: string): Promise<void>;
 }
 
+export interface WebhookEventsRepository {
+  listAll(): Promise<WebhookEvent[]>;
+  getByProviderEvent(provider: string, externalEventId: string): Promise<WebhookEvent | undefined>;
+  upsert(event: WebhookEvent): Promise<WebhookEvent>;
+}
+
+export interface SuperAdminRepository {
+  listAllOrganizations(): Promise<Organization[]>;
+  listAllSubscriptions(): Promise<Subscription[]>;
+  upsertSubscription(sub: Subscription): Promise<Subscription>;
+  listAllPayments(): Promise<Payment[]>;
+  upsertPayment(payment: Payment): Promise<Payment>;
+  listAllMembers(): Promise<OrganizationMember[]>;
+  listAllProfiles(): Promise<Profile[]>;
+  listPlatformAdmins(): Promise<PlatformAdmin[]>;
+  listAllContactsMeta(): Promise<Array<{ organization_id: string; is_locked_by_plan: boolean }>>;
+  upsertEntitlement(entitlement: PlanEntitlement): Promise<PlanEntitlement>;
+  listAuditLogs(): Promise<AuditLog[]>;
+  appendAuditLog(entry: AuditLog): Promise<AuditLog>;
+}
+
 export interface TenantRepository<T extends TenantEntity> {
   listByOrganization(organizationId: string): Promise<T[]>;
   getById(organizationId: string, id: string): Promise<T | undefined>;
@@ -175,4 +201,7 @@ export interface RepositoryBundle {
   emailLog: TenantRepository<DatabaseSchema['email_log']>;
   apiKeys: TenantRepository<DatabaseSchema['api_keys']>;
   outboundWebhooks: TenantRepository<DatabaseSchema['outbound_webhooks']>;
+  payments: TenantRepository<DatabaseSchema['payments']>;
+  webhookEvents: WebhookEventsRepository;
+  superAdmin: SuperAdminRepository;
 }

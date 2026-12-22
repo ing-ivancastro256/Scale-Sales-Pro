@@ -2,10 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
   Database,
   Download,
-  Minus,
   RotateCcw,
   Search,
   Trash2,
@@ -16,14 +14,14 @@ import { Button } from '@/components/ui/button';
 import { Field, SelectInput, TextInput } from '@/components/ui/field';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ThemeSwitcher } from '@/components/ui/theme-locale-controls';
-import { formatCurrencyCents, formatMessage, type LocaleCode } from '@/i18n';
+import { BillingPanel } from '@/components/billing/billing-panel';
+import { formatMessage, type LocaleCode } from '@/i18n';
 import { localRepositories } from '@/repositories/local';
 import {
   localBackupService,
   triggerJsonDownload,
   type BackupPayload,
 } from '@/services/backup';
-import { evaluateNumericLimit } from '@/domain/entitlements';
 import { slugify } from '@/domain/ids';
 import { ALL_TABLE_NAMES } from '@/lib/db/schema';
 import type { EntitlementKey, TableName } from '@/types/database';
@@ -44,30 +42,6 @@ const TIMEZONES = [
 
 const CURRENCIES = ['USD', 'MXN', 'COP', 'PEN', 'CLP', 'ARS', 'EUR'];
 
-const NUMERIC_LIMIT_KEYS: EntitlementKey[] = [
-  'max_funnels',
-  'max_contacts',
-  'max_pages',
-  'max_forms',
-  'max_custom_domains',
-  'max_users',
-];
-
-const FEATURE_KEYS: EntitlementKey[] = [
-  'can_remove_card_badge',
-  'advanced_forms',
-  'crm_kanban',
-  'crm_notes_activities_tags',
-  'crm_opportunities_sales',
-  'crm_payments',
-  'crm_customer_journey',
-  'crm_multiple_pipelines',
-  'crm_custom_fields',
-  'crm_assignment',
-  'crm_saved_views',
-  'crm_reports',
-];
-
 export function B0SettingsPanel({
   activeTab,
   onTabChange,
@@ -82,13 +56,6 @@ export function B0SettingsPanel({
   const {
     session,
     t,
-    locale,
-    plans,
-    planPrices,
-    planOffers,
-    activePlan,
-    activeEntitlements,
-    allEntitlements,
     updateProfile,
     updateOrganization,
     refreshSession,
@@ -445,190 +412,7 @@ export function B0SettingsPanel({
       )}
 
       {activeTab === 'plan' && (
-        <div className="flex flex-col gap-6">
-          {/* Active limits usage */}
-          <div className="surface-card rounded-[var(--radius-panel)] p-6 flex flex-col gap-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex flex-col gap-1">
-                <h2 className="text-[18px] font-semibold text-text-primary">
-                  {t.settings.plan.title}
-                </h2>
-                <p className="text-[14px] text-text-secondary">{t.settings.plan.description}</p>
-              </div>
-              {activePlan && (
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-[var(--radius-pill)] px-3 py-1 text-[12px] font-semibold',
-                    activePlan.code === 'pro'
-                      ? 'bg-accent text-text-inverse'
-                      : activePlan.code === 'starter'
-                        ? 'border border-border-strong text-text-primary'
-                        : 'bg-surface-inset text-text-secondary',
-                  )}
-                >
-                  {activePlan.name}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {NUMERIC_LIMIT_KEYS.map((key) => {
-                const evaluation = evaluateNumericLimit(
-                  activeEntitlements,
-                  key,
-                  usedByKey[key] ?? 0,
-                );
-                const barClass =
-                  evaluation.status === 'reached'
-                    ? 'bg-danger'
-                    : evaluation.status === 'warning'
-                      ? 'bg-warning'
-                      : 'bg-accent';
-
-                return (
-                  <div
-                    key={key}
-                    className="rounded-[var(--radius-card)] bg-surface-panel p-4 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium text-text-secondary">
-                        {t.settings.plan.keys[key]}
-                      </span>
-                      <span className="text-[13px] font-semibold text-text-primary tabular-nums">
-                        {evaluation.isUnlimited
-                          ? `${evaluation.used} / ${t.common.unlimited}`
-                          : `${evaluation.used} / ${evaluation.limit}`}
-                      </span>
-                    </div>
-                    {!evaluation.isUnlimited && (
-                      <div className="h-1.5 w-full rounded-full bg-surface-inset overflow-hidden">
-                        <div
-                          className={cn('h-full rounded-full transition-all duration-300', barClass)}
-                          style={{ width: `${evaluation.percent}%` }}
-                        />
-                      </div>
-                    )}
-                    {evaluation.status === 'warning' && (
-                      <span className="text-[12px] font-medium warning-readable">
-                        {formatMessage(t.entitlements.warning80, { percent: evaluation.percent })}
-                      </span>
-                    )}
-                    {evaluation.status === 'reached' && (
-                      <span className="text-[12px] font-medium text-danger">
-                        {t.entitlements.warning100}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <p className="text-[13px] text-text-secondary">
-              {t.settings.plan.appointmentsNoLimit}
-            </p>
-          </div>
-
-          {/* 3-plan matrix from DB */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {plans.map((plan) => {
-              const isCurrent = activePlan?.id === plan.id;
-              const monthly = planPrices.find(
-                (p) => p.plan_id === plan.id && p.billing_interval === 'month',
-              );
-              const annual = planPrices.find(
-                (p) => p.plan_id === plan.id && p.billing_interval === 'year',
-              );
-              const offer = planOffers.find((o) => o.plan_id === plan.id && o.is_active);
-              const ents = allEntitlements.filter((e) => e.plan_id === plan.id);
-
-              return (
-                <div
-                  key={plan.id}
-                  className={cn(
-                    'rounded-[var(--radius-panel)] p-6 flex flex-col gap-5',
-                    plan.code === 'pro'
-                      ? 'surface-card ring-1 ring-accent'
-                      : 'surface-card',
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-[18px] font-semibold text-text-primary">{plan.name}</h3>
-                      <p className="text-[24px] font-semibold text-text-primary tabular-nums">
-                        {monthly
-                          ? formatCurrencyCents(monthly.amount_cents, monthly.currency, locale)
-                          : t.settings.plan.freePrice}
-                      </p>
-                      {annual && (
-                        <p className="text-[12px] text-text-secondary tabular-nums">
-                          {formatCurrencyCents(annual.amount_cents, annual.currency, locale)} /{' '}
-                          {locale === 'es' ? 'año' : 'yr'}
-                        </p>
-                      )}
-                    </div>
-                    {isCurrent && (
-                      <span className="rounded-[var(--radius-pill)] bg-surface-inset px-2.5 py-0.5 text-[12px] font-semibold text-text-primary">
-                        {t.settings.plan.currentBadge}
-                      </span>
-                    )}
-                  </div>
-
-                  {offer && (
-                    <p className="text-[12px] text-text-secondary bg-surface-panel rounded-[var(--radius-control)] px-3 py-2 leading-relaxed">
-                      {t.settings.plan.activationOffer}
-                    </p>
-                  )}
-
-                  <div className="flex flex-col gap-2 pt-3 border-t border-border-subtle">
-                    <span className="text-[12px] font-semibold text-text-secondary">
-                      {t.settings.plan.limitsHeading}
-                    </span>
-                    {NUMERIC_LIMIT_KEYS.map((key) => {
-                      const e = ents.find((item) => item.key === key);
-                      return (
-                        <div
-                          key={key}
-                          className="flex items-center justify-between text-[13px] gap-2"
-                        >
-                          <span className="text-text-secondary">{t.settings.plan.keys[key]}</span>
-                          <span className="font-semibold text-text-primary tabular-nums">
-                            {e?.is_unlimited ? t.common.unlimited : (e?.value_int ?? 0)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-col gap-2 pt-3 border-t border-border-subtle">
-                    <span className="text-[12px] font-semibold text-text-secondary">
-                      {t.settings.plan.featuresHeading}
-                    </span>
-                    {FEATURE_KEYS.map((key) => {
-                      const enabled = Boolean(ents.find((item) => item.key === key)?.value_bool);
-                      return (
-                        <div key={key} className="flex items-center gap-2 text-[13px]">
-                          {enabled ? (
-                            <Check className="h-3.5 w-3.5 text-success shrink-0" strokeWidth={2} />
-                          ) : (
-                            <Minus
-                              className="h-3.5 w-3.5 text-text-disabled shrink-0"
-                              strokeWidth={1.75}
-                            />
-                          )}
-                          <span className={enabled ? 'text-text-primary' : 'text-text-muted'}>
-                            {t.settings.plan.keys[key]}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <p className="text-[13px] text-text-muted">{t.settings.plan.billingNote}</p>
-        </div>
+        <BillingPanel usedByKey={usedByKey} onDataChanged={onDataChanged} />
       )}
 
       {activeTab === 'backup' && (

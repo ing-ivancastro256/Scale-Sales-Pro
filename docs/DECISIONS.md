@@ -419,4 +419,63 @@ Este documento registra las decisiones de arquitectura, datos, diseño y alcance
 - **Alcance de Google Calendar, Zoom y Google Meet (PRD #3), hosting de vídeo propio (PRD #4) y lista final de integraciones de lanzamiento (PRD #7):** documentados como pendientes con aviso explícito en la interfaz sin simular llamadas externas ni prometer capacidades no activadas.
 - **Activación real en Fase B:** Resend, OAuth de Google/Zoom, DNS real con Vercel, inyección de píxeles en páginas públicas y envío real de webhooks salientes con firma HMAC.
 
+---
+
+## Bloque B13 — Billing (21 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+
+- **Repositorios del §4 del Anexo A (`repositories/interfaces.ts`, `repositories/local.ts`):**
+  - Se expusieron `payments` (pagos de la suscripción SaaS, estrictamente separados de `sale_payments` del CRM) y `webhookEvents` (`server_only`, con consulta `getByProviderEvent(provider, externalEventId)` para respetar la unicidad e idempotencia por `(provider, external_event_id)`).
+- **Dominio y servicio (`domain/billing.ts`, `services/billing.ts`):**
+  - Soporte de ciclo `month` / `year` y oferta de activación **`activation_3m`** (`USD 20` por 3 meses, luego `USD 29/mes` en `STARTER`), validando `own_sales_only: true` (se bloquea si la suscripción tiene `referred_by_affiliate_id` o ciclo anual).
+  - **Checkout Hotmart simulado sin tarjetas ni credenciales:** crea un registro idempotente en `webhook_events` (`PURCHASE_APPROVED`), un pago en `payments`, actualiza `subscriptions` y `organization.plan_id`, y ejecuta **`reconcileOrgContactLocks(organizationId, targetEntitlements)`** para desbloquear automáticamente contactos en espera al subir de plan o bloquear los más recientes excedentes sin eliminarlos al bajar.
+  - **Simulador de webhooks Hotmart idempotente:** procesa `PURCHASE_APPROVED`, `SUBSCRIPTION_RENEWED`, `PURCHASE_DELAYED`, `PURCHASE_CANCELED` y `PURCHASE_REFUNDED` (reembolsa el último pago y baja a `FREE` reconciliando bloqueos). Incluye botón para reenviar el último evento y verificar el descarte de duplicados por `(provider, external_event_id)`.
+- **UI integrada en Configuración → Plan (`components/billing/billing-panel.tsx`, `components/b0/b0-settings-panel.tsx`):**
+  - Resumen de suscripción activa, barras de uso de límites numéricos, conmutador Mensual/Anual, matriz de 3 planes leída desde DB con acciones reales (`Activar oferta USD 20`, `Cambiar a PRO`, `Volver a FREE`), modal de checkout simulado con vista previa de impacto en contactos, diálogo de confirmación de downgrade sin borrado, historial de `payments` con descarga segura de comprobante `.txt` y consola de `webhook_events`.
+  - Al cambiar de plan se invocan `refreshSession()` y `onDataChanged()`, actualizando de inmediato toda la aplicación (bloqueos en CRM, sello de tarjeta virtual en `FREE`, reportes `PRO` en Analítica y límite de dominios propios).
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B13
+
+- **Fase B (Hotmart real):** checkout hospedado por Hotmart, verificación criptográfica de webhooks (`hottok` / firma), emisión fiscal real, recordatorios de impago por Resend y conciliación automática del programa de afiliados.
+
+---
+
+## Bloque B14 — Super Admin (21 de diciembre de 2026)
+
+### Decisiones técnicas de implementación
+
+- **Repositorio aislado (`repositories/interfaces.ts`, `repositories/local.ts`):**
+  - Se creó `superAdmin: SuperAdminRepository` separado de los repositorios tenant para facilitar el reemplazo en Fase B por RPC/API protegidos exclusivamente en servidor mediante la tabla `platform_admins` (sin ningún interruptor editable en cliente).
+  - Para respetar la frontera de privacidad del Anexo A y PRD §10, `listAllContactsMeta()` devuelve únicamente `{ organization_id, is_locked_by_plan }` (conteos sin nombres, emails ni PII).
+- **Métricas SaaS y datos demo (`domain/super-admin.ts`, `services/super-admin.ts`):**
+  - Cálculos globales separados de las ventas CRM: **MRR**, **ARR**, organizaciones activas/suspendidas, altas (30d), renovaciones (30d), churn (30d), conversión FREE→Pago, cobros de suscripción (6 meses) y distribución por plan.
+  - Siembra idempotente de 5 organizaciones demo (`Andes Growth Lab`, `Impulso Consultores`, `Norte Funnel Co.`, `Cumbre Academy`, `Solstice Coaching`) con suscripciones, pagos SaaS y entrada inicial en `audit_log` sin alterar los datos de la organización del usuario.
+- **Panel separado y auditoría (`components/super-admin/super-admin-view.tsx`, `components/shell/app-shell.tsx`):**
+  - Ruta separada `super_admin` con divisor visual en la barra lateral y aviso explícito de acceso Demo Fase A / autorización de servidor Fase B.
+  - 5 pestañas: **Resumen SaaS** (6 KPIs + gráficos `AreaChart` y `BarChart` con tokens `--chart-*`), **Organizaciones** (búsqueda, filtros, suspensión/reactivación, cambio de plan con reconciliación de bloqueos de contactos y registro de soporte excepcional), **Planes y límites** (editor en vivo sobre `plan_entitlements` que refleja cambios en tiempo real sin tocar código), **Suscripciones y pagos** (vista global de `subscriptions`, `payments` y conteo de `webhook_events`) y **Auditoría** (historial inmutable `audit_log` con diff `before`/`after` en texto plano y exportación CSV segura contra fórmulas).
+  - Toda acción administrativa exige un motivo escrito (mínimo 5 caracteres) que queda registrado en `audit_log`.
+
+### Elementos marcados como *Recomendado* o *Propuesta* aplicados en B14
+
+- **Fase B (seguridad real):** validación obligatoria de `platform_admins` en servidor/RLS, retención de `audit_log` por 24 meses y modo de soporte excepcional únicamente desde backend.
+
+---
+
+## Bloque B15 — QA y lanzamiento (21 de diciembre de 2026)
+
+### Decisiones y resultados de cierre de Fase A
+
+- **Auditoría estática y de seguridad completada:**
+  - `0` fugas de secretos/API keys/Supabase/Firebase, `0` usos de `window.alert`/`window.confirm`/`window.prompt`/`window.open`/`eval`, `0` accesos directos a `localStorage`/`sessionStorage`/`indexedDB` en `components/`, `0` `console.log`/`debug`/`info` residuales.
+  - Único `dangerouslySetInnerHTML`: script estático `themeInitScript` en `app/layout.tsx` (sin entrada de usuario).
+- **Revisión de textos ES/EN:**
+  - Paridad estructural verificada (`~2550` claves en `i18n/es.ts` y `i18n/en.ts`).
+  - Se eliminaron 7 notas residuales `"Próximo bloque tras tu aprobación..."` / `"Next block after approval..."` en B2, B3, B4, B5, B6, B7 y B14 para dejar la interfaz limpia y consistente.
+- **Documentación de lanzamiento:**
+  - Se creó `docs/QA_AND_LAUNCH.md` con la matriz de cobertura `B0–B15`, resultados de QA y el checklist obligatorio para la **Fase B (Supabase + Resend + Hotmart real + Vercel + pruebas de aislamiento de dos organizaciones + E2E Playwright)**.
+
+
+
+
 

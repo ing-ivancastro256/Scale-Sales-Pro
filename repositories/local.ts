@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  AuditLog,
   CustomDomain,
   DatabaseSchema,
   EmailTemplate,
@@ -12,16 +13,20 @@ import type {
   Organization,
   OrganizationMember,
   PageVersion,
+  Payment,
   Plan,
   PlanCode,
   PlanEntitlement,
   PlanOffer,
   PlanPrice,
+  PlatformAdmin,
   Profile,
   PublishedSnapshot,
+  Subscription,
   SupportedLocale,
   TableName,
   TenantEntity,
+  WebhookEvent,
 } from '@/types/database';
 import {
   dbClearTables,
@@ -49,8 +54,10 @@ import type {
   ProfilesRepository,
   PublishedSnapshotsRepository,
   RepositoryBundle,
+  SuperAdminRepository,
   SystemRepository,
   TenantRepository,
+  WebhookEventsRepository,
 } from './interfaces';
 
 function createLocalTenantRepository<TTable extends TableName>(
@@ -378,6 +385,75 @@ const localEmailTemplatesRepository: EmailTemplatesRepository = {
   },
 };
 
+const localWebhookEventsRepository: WebhookEventsRepository = {
+  async listAll(): Promise<WebhookEvent[]> {
+    const rows = await dbGetAll('webhook_events');
+    return rows.sort((a, b) => b.received_at.localeCompare(a.received_at));
+  },
+  async getByProviderEvent(
+    provider: string,
+    externalEventId: string,
+  ): Promise<WebhookEvent | undefined> {
+    const rows = await dbGetAll('webhook_events');
+    const normalizedProvider = provider.trim().toLowerCase();
+    const normalizedEventId = externalEventId.trim();
+    return rows.find(
+      (row) =>
+        row.provider.trim().toLowerCase() === normalizedProvider &&
+        row.external_event_id.trim() === normalizedEventId,
+    );
+  },
+  upsert(event: WebhookEvent): Promise<WebhookEvent> {
+    return dbPut('webhook_events', event);
+  },
+};
+
+const localSuperAdminRepository: SuperAdminRepository = {
+  async listAllOrganizations(): Promise<Organization[]> {
+    const rows = await dbGetAll('organizations');
+    return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+  listAllSubscriptions(): Promise<Subscription[]> {
+    return dbGetAll('subscriptions');
+  },
+  upsertSubscription(sub: Subscription): Promise<Subscription> {
+    return dbPut('subscriptions', sub);
+  },
+  async listAllPayments(): Promise<Payment[]> {
+    const rows = await dbGetAll('payments');
+    return rows.sort((a, b) => (b.paid_at ?? b.created_at).localeCompare(a.paid_at ?? a.created_at));
+  },
+  upsertPayment(payment: Payment): Promise<Payment> {
+    return dbPut('payments', payment);
+  },
+  listAllMembers(): Promise<OrganizationMember[]> {
+    return dbGetAll('organization_members');
+  },
+  listAllProfiles(): Promise<Profile[]> {
+    return dbGetAll('profiles');
+  },
+  listPlatformAdmins(): Promise<PlatformAdmin[]> {
+    return dbGetAll('platform_admins');
+  },
+  async listAllContactsMeta(): Promise<Array<{ organization_id: string; is_locked_by_plan: boolean }>> {
+    const rows = await dbGetAll('contacts');
+    return rows.map((c) => ({
+      organization_id: c.organization_id,
+      is_locked_by_plan: c.is_locked_by_plan,
+    }));
+  },
+  upsertEntitlement(entitlement: PlanEntitlement): Promise<PlanEntitlement> {
+    return dbPut('plan_entitlements', entitlement);
+  },
+  async listAuditLogs(): Promise<AuditLog[]> {
+    const rows = await dbGetAll('audit_log');
+    return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+  appendAuditLog(entry: AuditLog): Promise<AuditLog> {
+    return dbPut('audit_log', entry);
+  },
+};
+
 export const localRepositories: RepositoryBundle = {
   profiles: localProfilesRepository,
   organizations: localOrganizationsRepository,
@@ -426,4 +502,7 @@ export const localRepositories: RepositoryBundle = {
   emailLog: createLocalTenantRepository('email_log'),
   apiKeys: createLocalTenantRepository('api_keys'),
   outboundWebhooks: createLocalTenantRepository('outbound_webhooks'),
+  payments: createLocalTenantRepository('payments'),
+  webhookEvents: localWebhookEventsRepository,
+  superAdmin: localSuperAdminRepository,
 };
