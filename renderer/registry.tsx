@@ -1552,7 +1552,8 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
         fontFamily: getFontFamilyCss(ctx.settings.typography.body.font),
       }}
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
+        const itemKey = item.id || `${item.network}-${idx}`;
         const label = getNetworkLabel(item);
         const btnStyle: React.CSSProperties = {
           display: 'inline-flex',
@@ -1582,7 +1583,7 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
           item.network === 'custom' && item.custom_icon ? (
             <AllowedLucideIcon name={item.custom_icon} size={iconSize} />
           ) : mode === 'share' ? (
-            copiedId === item.id ? (
+            copiedId === itemKey ? (
               <Copy size={iconSize - 2} strokeWidth={1.75} />
             ) : (
               <Share2 size={iconSize - 2} strokeWidth={1.75} />
@@ -1596,14 +1597,14 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
           if (shareTarget.action === 'copy_link' || !shareTarget.href) {
             return (
               <button
-                key={item.id}
+                key={itemKey}
                 type="button"
-                onClick={() => void handleCopy(item.id)}
+                onClick={() => void handleCopy(itemKey)}
                 style={btnStyle}
               >
                 {iconEl}
                 <span>
-                  {copiedId === item.id
+                  {copiedId === itemKey
                     ? ctx.locale === 'es'
                       ? 'Enlace copiado'
                       : 'Link copied'
@@ -1614,7 +1615,7 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
           }
           return (
             <a
-              key={item.id}
+              key={itemKey}
               href={shareTarget.href}
               target={openNewTab ? '_blank' : undefined}
               rel="noopener noreferrer"
@@ -1629,7 +1630,7 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
         const safeHref = item.url ? sanitizeExternalUrl(item.url) : null;
         if (!safeHref) {
           return (
-            <span key={item.id} style={{ ...btnStyle, opacity: 0.55, cursor: 'default' }}>
+            <span key={itemKey} style={{ ...btnStyle, opacity: 0.55, cursor: 'default' }}>
               {iconEl}
               <span>{label}</span>
             </span>
@@ -1637,7 +1638,7 @@ const SocialLinksRenderer: ElementRendererComponent = ({ props, ctx }) => {
         }
         return (
           <a
-            key={item.id}
+            key={itemKey}
             href={appendCurrentQueryParams(safeHref)}
             target={openNewTab ? '_blank' : undefined}
             rel="noopener noreferrer"

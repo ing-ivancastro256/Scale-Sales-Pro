@@ -522,8 +522,8 @@ const BLOCK_DEFS: BlockDef[] = [
             mode: 'profile',
             align: 'left',
             items: [
-              { network: 'linkedin', url: 'https://linkedin.com' },
-              { network: 'instagram', url: 'https://instagram.com' },
+              { id: 'blk_auth_soc_li', network: 'linkedin', url: 'https://linkedin.com' },
+              { id: 'blk_auth_soc_ig', network: 'instagram', url: 'https://instagram.com' },
             ],
           }),
         ],
@@ -727,9 +727,9 @@ const BLOCK_DEFS: BlockDef[] = [
             mode: 'profile',
             align: 'center',
             items: [
-              { network: 'linkedin', url: 'https://linkedin.com' },
-              { network: 'instagram', url: 'https://instagram.com' },
-              { network: 'youtube', url: 'https://youtube.com' },
+              { id: 'blk_ft_soc_li', network: 'linkedin', url: 'https://linkedin.com' },
+              { id: 'blk_ft_soc_ig', network: 'instagram', url: 'https://instagram.com' },
+              { id: 'blk_ft_soc_yt', network: 'youtube', url: 'https://youtube.com' },
             ],
           }),
           el('blk_ft_p', 'paragraph', {
